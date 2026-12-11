@@ -1,0 +1,13 @@
+target/
+node_modules/
+.next/
+uploads/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+CLAUDE.md
+docs/
+DESIGN.md
+PRODUCT.md

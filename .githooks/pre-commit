@@ -1,0 +1,7 @@
+#!/bin/sh
+# Block files that must never be committed (even with git add -f).
+bad=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)(\.env($|\.[^e]|\.e[^x])|CLAUDE\.md$|DESIGN\.md$|PRODUCT\.md$|docs/|target/|node_modules/|\.next/|uploads/)')
+big=$(git diff --cached --name-only --diff-filter=ACMR | while read -r f; do [ -f "$f" ] && [ "$(wc -c <"$f")" -gt 5242880 ] && echo "$f"; done)
+if [ -n "$bad$big" ]; then
+  echo "pre-commit: blocked (forbidden or >5MB):"; echo "$bad$big"; exit 1
+fi
