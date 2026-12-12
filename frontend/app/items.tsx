@@ -4,9 +4,10 @@ import { FileIcon } from "./icons";
 
 const STATUS = { pending: "รอยืนยัน", confirmed: "ยืนยันแล้ว", rejected: "ถูกปฏิเสธ" } as const;
 
-export function ItemRow({ it, children }: { it: Item; children?: React.ReactNode }) {
+export function ItemRow({ it, owner, children }: { it: Item; owner?: string; children?: React.ReactNode }) {
   return (
     <li className="row">
+      {owner && <p className="meta" style={{ margin: 0 }}>{owner}</p>}
       <div className="row-head">
         <h3>{it.title}</h3>
         <span className={`badge ${it.status}`}>{STATUS[it.status]}</span>

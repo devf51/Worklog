@@ -1,9 +1,11 @@
 "use client";
 import { use, useCallback, useEffect, useState } from "react";
 import { api, post, type Item, type Me } from "@/lib/api";
+import Link from "next/link";
+import { thDate } from "@/lib/format";
 import { ItemRow } from "../../items";
 
-type Summary = { id: string; author_name: string; author_kind: "manager" | "hr"; body: string; item_ids: string[] };
+type Summary = { id: string; author_name: string; author_kind: "manager" | "hr"; created_at: string; body: string; item_ids: string[] };
 type Portfolio = { user: { id: string; name: string }; items: Item[]; summaries: Summary[] };
 
 export default function PortfolioPage({ params }: { params: Promise<{ userId: string }> }) {
@@ -22,6 +24,7 @@ export default function PortfolioPage({ params }: { params: Promise<{ userId: st
   return (
     <>
       <div className="wrap" style={{ paddingBottom: showEvaluation ? undefined : "var(--space-16)" }}>
+        {me && me.id !== userId && <p><Link href="/people">← กลับไปรายชื่อ</Link></p>}
         <h1 className="page-title">ผลงานของ<span className="nobr">{p.user.name}</span><span className="title-ext">เฉพาะงานที่หัวหน้ายืนยันแล้ว</span></h1>
         <p className="eyebrow" style={{ marginTop: 0 }}>01 · ผลงาน</p>
         {p.items.length === 0 ? (
@@ -38,7 +41,7 @@ export default function PortfolioPage({ params }: { params: Promise<{ userId: st
             {p.summaries.length === 0 && <p className="muted">ยังไม่มีสรุป</p>}
             {p.summaries.map((s) => (
               <div className="summary" key={s.id}>
-                <b>{s.author_kind === "hr" ? "HR" : "หัวหน้า"} · {s.author_name}</b>
+                <b>{s.author_kind === "hr" ? "HR" : "หัวหน้า"} · {s.author_name}</b> <small>· {thDate(s.created_at.slice(0, 10))}</small>
                 <p style={{ whiteSpace: "pre-wrap", marginTop: "var(--space-2)" }}>{s.body}</p>
                 <small>อ้างอิง: {s.item_ids.map(title).join(", ")}</small>
               </div>

@@ -3,12 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import { api, post, type Item } from "@/lib/api";
 import { ItemRow } from "../items";
 
+type ReviewItem = Item & { owner_name: string };
+
 export default function Review() {
-  const [items, setItems] = useState<Item[] | null>(null);
+  const [items, setItems] = useState<ReviewItem[] | null>(null);
   const [error, setError] = useState("");
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const load = useCallback(() => api<Item[]>("/api/review").then(setItems).catch((e) => setError(e.message)), []);
+  const load = useCallback(() => api<ReviewItem[]>("/api/review").then(setItems).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
   const act = async (fn: () => Promise<unknown>) => {
     try { await fn(); setError(""); setRejecting(null); setReason(""); load(); } catch (e) { setError((e as Error).message); }
@@ -21,7 +23,7 @@ export default function Review() {
       {items && items.length > 0 && (
         <ul className="rows">
           {items.map((it) => (
-            <ItemRow key={it.id} it={it}>
+            <ItemRow key={it.id} it={it} owner={it.owner_name}>
               {rejecting === it.id ? (
                 <form onSubmit={(e) => { e.preventDefault(); act(() => post(`/api/items/${it.id}/reject`, { reason })); }}>
                   <label className="field">
