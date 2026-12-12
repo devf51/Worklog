@@ -30,6 +30,7 @@ export default function Login() {
           }}
         >
           <h2 className="section-title" style={{ marginTop: 0 }}>เข้าสู่ระบบ</h2>
+          <p className="muted">ใช้ชื่อผู้ใช้และรหัสผ่านที่ได้รับเพื่อเข้าใช้งาน</p>
           <label className="field"><span>ชื่อผู้ใช้</span><input name="username" required autoComplete="username" /></label>
           <label className="field"><span>รหัสผ่าน</span><input name="password" type="password" required autoComplete="current-password" /></label>
           {error && <p className="err" role="alert">{error}</p>}

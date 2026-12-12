@@ -2,7 +2,7 @@
 import { use, useCallback, useEffect, useState } from "react";
 import { api, post, type Item, type Me } from "@/lib/api";
 import Link from "next/link";
-import { thDate } from "@/lib/format";
+import { thStamp } from "@/lib/format";
 import { ItemRow } from "../../items";
 
 type Summary = { id: string; author_name: string; author_kind: "manager" | "hr"; created_at: string; body: string; item_ids: string[] };
@@ -41,8 +41,11 @@ export default function PortfolioPage({ params }: { params: Promise<{ userId: st
             {p.summaries.length === 0 && <p className="muted">ยังไม่มีสรุป</p>}
             {p.summaries.map((s) => (
               <div className="summary" key={s.id}>
-                <b>{s.author_kind === "hr" ? "HR" : "หัวหน้า"} · {s.author_name}</b> <small>· {thDate(s.created_at.slice(0, 10))}</small>
-                <p style={{ whiteSpace: "pre-wrap", marginTop: "var(--space-2)" }}>{s.body}</p>
+                <div className="summary-head">
+                  <span className="who">{s.author_kind === "hr" ? "HR" : "หัวหน้า"} · {s.author_name}</span>
+                  <span className="when">{thStamp(s.created_at)}</span>
+                </div>
+                <p style={{ whiteSpace: "pre-wrap" }}>{s.body}</p>
                 <small>อ้างอิง: {s.item_ids.map(title).join(", ")}</small>
               </div>
             ))}
