@@ -14,7 +14,7 @@ export default function People() {
       <p className="muted" style={{ marginBottom: "var(--space-6)" }}>เลือกชื่อเพื่อดูผลงานที่ยืนยันแล้วและเขียนสรุป</p>
       {error && <p className="err" role="alert">{error}</p>}
       {people && (
-        <ul className="rows">
+        <ul className="rows list">
           {people.map((p) => (
             <li className="person" key={p.id}>
               <Link href={`/portfolio/${p.id}`}>{p.name}</Link>
