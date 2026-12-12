@@ -6,15 +6,29 @@ use axum::Json;
 use serde::Deserialize;
 use uuid::Uuid;
 
-/// คิว pending ของลูกน้องตรง
-pub async fn queue(State(st): State<AppState>, me: Me) -> R<Json<Vec<ItemOut>>> {
+#[derive(serde::Serialize)]
+pub struct ReviewItem {
+    #[serde(flatten)]
+    item: ItemOut,
+    owner_name: String,
+}
+
+/// คิว pending ของลูกน้องตรง (พร้อมชื่อเจ้าของงาน)
+pub async fn queue(State(st): State<AppState>, me: Me) -> R<Json<Vec<ReviewItem>>> {
     let items = sqlx::query_as(crate::sel_items!(
         "WHERE status = 'pending' AND user_id IN (SELECT id FROM users WHERE manager_id = $1) ORDER BY created_at"
     ))
     .bind(me.id)
     .fetch_all(&st.db)
     .await?;
-    Ok(Json(attach_files(&st.db, items).await?))
+    let items = attach_files(&st.db, items).await?;
+    let ids: Vec<Uuid> = items.iter().map(|i| i.user_id).collect();
+    let names: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, name FROM users WHERE id = ANY($1)").bind(&ids).fetch_all(&st.db).await?;
+    let out = items.into_iter().map(|item| {
+        let owner_name = names.iter().find(|n| n.0 == item.user_id).map(|n| n.1.clone()).unwrap_or_default();
+        ReviewItem { item, owner_name }
+    }).collect();
+    Ok(Json(out))
 }
 
 /// ตรวจว่าเป็นหัวหน้าตรงของเจ้าของรายการ (ไม่ใช่ → 404 ไม่เปิดเผยว่ามีรายการ)

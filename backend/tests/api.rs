@@ -167,6 +167,7 @@ async fn review_state_machine() {
     // คิวของหัวหน้าเห็น, ของหัวหน้าคนอื่นไม่เห็น
     assert_eq!(t.send(Method::GET, "/api/review", Some(&cb), None).await.1.as_array().unwrap().len(), 1);
     assert_eq!(t.send(Method::GET, "/api/review", Some(&co), None).await.1.as_array().unwrap().len(), 0);
+    assert_eq!(t.send(Method::GET, "/api/review", Some(&cb), None).await.1[0]["owner_name"], eu);
     // หัวหน้าผิดคน / เจ้าตัวเอง ยืนยันไม่ได้
     assert_eq!(post(&co, format!("/api/items/{item}/confirm"), None).await, StatusCode::NOT_FOUND);
     assert_eq!(post(&ce, format!("/api/items/{item}/confirm"), None).await, StatusCode::NOT_FOUND);
