@@ -236,3 +236,11 @@ async fn portfolio_visibility_and_summaries() {
     assert_eq!(t.send(Method::GET, "/api/people", Some(&cb), None).await.1.as_array().unwrap().len(), 1);
     assert!(t.send(Method::GET, "/api/people", Some(&ch), None).await.1.as_array().unwrap().len() >= 4);
 }
+
+#[tokio::test]
+async fn hr_cannot_log_work() {
+    let t = setup().await;
+    let (_, hu) = t.user("hr", None).await;
+    let c = t.login(&hu).await;
+    assert_eq!(t.upload(Method::POST, "/api/items", &c, "x", &[]).await.0, StatusCode::FORBIDDEN);
+}

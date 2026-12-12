@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Item } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { api, type Item, type Me } from "@/lib/api";
 import { ItemRow } from "../items";
 
 function ItemForm({ item, onDone, onCancel }: { item?: Item; onDone: () => void; onCancel?: () => void }) {
@@ -41,7 +42,9 @@ export default function Mine() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const load = useCallback(() => api<Item[]>("/api/items").then(setItems).catch(() => {}), []);
-  useEffect(() => { load(); }, [load]);
+  const router = useRouter();
+  // HR ไม่บันทึกงาน (backend ปฏิเสธ) → ส่งไปรายชื่อ
+  useEffect(() => { api<Me>("/api/me").then((m) => { if (m.role === "hr") router.replace("/people"); }).catch(() => {}); load(); }, [load, router]);
   const editingItem = items?.find((i) => i.id === editing);
   return (
     <div className="wrap">

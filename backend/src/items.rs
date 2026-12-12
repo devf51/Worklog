@@ -122,6 +122,7 @@ pub async fn list_mine(State(st): State<AppState>, me: Me) -> R<Json<Vec<ItemOut
 }
 
 pub async fn create(State(st): State<AppState>, me: Me, mp: Multipart) -> R<(StatusCode, Json<serde_json::Value>)> {
+    if me.role == "hr" { return err(StatusCode::FORBIDDEN, "hr does not log work"); }
     let f = parse_form(mp).await?;
     let mut tx = st.db.begin().await?;
     let (id,): (Uuid,) = sqlx::query_as("INSERT INTO items (user_id, title, started, ended, description) VALUES ($1,$2,$3,$4,$5) RETURNING id")
