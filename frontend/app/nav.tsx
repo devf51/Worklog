@@ -15,8 +15,10 @@ export default function Nav() {
 
   const links = me
     ? [
-        { href: "/mine", label: "งานของฉัน", on: path === "/mine" },
-        { href: `/portfolio/${me.id}`, label: "พอร์ตของฉัน", on: path === `/portfolio/${me.id}` },
+        ...(me.role === "hr" ? [] : [
+          { href: "/mine", label: "งานของฉัน", on: path === "/mine" },
+          { href: `/portfolio/${me.id}`, label: "พอร์ตของฉัน", on: path === `/portfolio/${me.id}` },
+        ]),
         ...(me.is_manager ? [{ href: "/review", label: "รอยืนยัน", on: path === "/review" }] : []),
         ...(me.is_manager || me.role === "hr"
           ? [{ href: "/people", label: me.role === "hr" ? "พนักงานทั้งหมด" : "ทีมของฉัน", on: path === "/people" || (path.startsWith("/portfolio/") && path !== `/portfolio/${me.id}`) }]
