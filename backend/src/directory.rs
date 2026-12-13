@@ -105,6 +105,9 @@ pub async fn create_user(pool: &PgPool, actor: Uuid, u: NewUser) -> Result<(Uuid
     let (email, name) = (clean_email(&u.email)?, clean(&u.name, "name")?);
     let pw = temp_password();
     let mut tx = pool.begin().await?;
+    if u.manager_id.is_some() {
+        lock_managers(&mut tx).await?;
+    }
     let (id,): (Uuid,) = sqlx::query_as(
         "INSERT INTO users (email, name, password_hash, role, department_id, manager_id) \
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
@@ -123,14 +126,22 @@ pub async fn create_user(pool: &PgPool, actor: Uuid, u: NewUser) -> Result<(Uuid
     Ok((id, pw))
 }
 
-pub async fn update_user(pool: &PgPool, actor: Uuid, id: Uuid, p: UserPatch) -> Result<(), AppError> {
+/// Serializes every transaction that sets a manager, so the cycle check and the write cannot interleave.
+const MANAGER_LOCK_KEY: i64 = 0x574c_4d47;
+
+async fn lock_managers(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(MANAGER_LOCK_KEY).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn update_user_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid, p: UserPatch) -> Result<(), AppError> {
     if id == actor && p.role == Some(Role::Employee) {
         return Err(AppError::SelfDemote);
     }
     let email = p.email.as_deref().map(clean_email).transpose()?;
     let name = p.name.as_deref().map(|n| clean(n, "name")).transpose()?;
-    let mut tx = pool.begin().await?;
     if let Some(Some(m)) = p.manager_id {
+        lock_managers(tx).await?;
         // Walk up from the new manager; reaching `id` means the chain would loop back.
         let (cycle,): (bool,) = sqlx::query_as(
             "WITH RECURSIVE up AS (SELECT id, manager_id FROM users WHERE id = $1 \
@@ -139,7 +150,7 @@ pub async fn update_user(pool: &PgPool, actor: Uuid, id: Uuid, p: UserPatch) -> 
         )
         .bind(m)
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if cycle {
             return Err(AppError::ManagerCycle);
@@ -158,54 +169,85 @@ pub async fn update_user(pool: &PgPool, actor: Uuid, id: Uuid, p: UserPatch) -> 
     .bind(p.department_id.flatten())
     .bind(p.manager_id.is_some())
     .bind(p.manager_id.flatten())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(|e| map_db(e, AppError::EmailTaken))?;
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
-    audit(&mut tx, actor, "user.update", serde_json::json!({ "userId": id })).await?;
-    Ok(tx.commit().await?)
+    audit(tx, actor, "user.update", serde_json::json!({ "userId": id })).await
 }
 
-/// Returns the number of active direct subordinates (who lose their reviewer when deactivating).
-pub async fn set_active(pool: &PgPool, actor: Uuid, id: Uuid, active: bool) -> Result<i64, AppError> {
+async fn set_active_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid, active: bool) -> Result<i64, AppError> {
     if id == actor && !active {
         return Err(AppError::SelfDeactivate);
     }
-    let mut tx = pool.begin().await?;
-    let res = sqlx::query("UPDATE users SET active = $2 WHERE id = $1").bind(id).bind(active).execute(&mut *tx).await?;
+    let res = sqlx::query("UPDATE users SET active = $2 WHERE id = $1").bind(id).bind(active).execute(&mut **tx).await?;
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
     let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE manager_id = $1 AND active")
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
     let action = if active { "user.activate" } else { "user.deactivate" };
-    audit(&mut tx, actor, action, serde_json::json!({ "userId": id })).await?;
-    tx.commit().await?;
-    if !active {
-        revoke_all_sessions(pool, id, None).await?;
-    }
+    audit(tx, actor, action, serde_json::json!({ "userId": id })).await?;
     Ok(n)
 }
 
-pub async fn reset_password(pool: &PgPool, actor: Uuid, id: Uuid) -> Result<String, AppError> {
+async fn reset_password_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) -> Result<String, AppError> {
     let pw = temp_password();
-    let mut tx = pool.begin().await?;
     let res = sqlx::query("UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1")
         .bind(id)
         .bind(hash_password(&pw))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
-    audit(&mut tx, actor, "user.reset_password", serde_json::json!({ "userId": id })).await?;
-    tx.commit().await?;
-    revoke_all_sessions(pool, id, None).await?;
+    audit(tx, actor, "user.reset_password", serde_json::json!({ "userId": id })).await?;
     Ok(pw)
+}
+
+#[derive(Default)]
+pub struct PatchOutcome {
+    pub subordinate_count: Option<i64>,
+    pub temp_password: Option<String>,
+}
+
+/// All-or-nothing: every change runs in one transaction; sessions are revoked only after commit.
+pub async fn patch_user(pool: &PgPool, actor: Uuid, id: Uuid, p: UserPatch, active: Option<bool>, reset: bool) -> Result<PatchOutcome, AppError> {
+    let mut tx = pool.begin().await?;
+    let mut out = PatchOutcome::default();
+    if !p.is_empty() {
+        update_user_tx(&mut tx, actor, id, p).await?;
+    }
+    if let Some(a) = active {
+        out.subordinate_count = Some(set_active_tx(&mut tx, actor, id, a).await?);
+    }
+    if reset {
+        out.temp_password = Some(reset_password_tx(&mut tx, actor, id).await?);
+    }
+    tx.commit().await?;
+    if active == Some(false) || reset {
+        revoke_all_sessions(pool, id, None).await?;
+    }
+    Ok(out)
+}
+
+pub async fn update_user(pool: &PgPool, actor: Uuid, id: Uuid, p: UserPatch) -> Result<(), AppError> {
+    patch_user(pool, actor, id, p, None, false).await.map(|_| ())
+}
+
+/// Returns the number of active direct subordinates (who lose their reviewer when deactivating).
+pub async fn set_active(pool: &PgPool, actor: Uuid, id: Uuid, active: bool) -> Result<i64, AppError> {
+    let o = patch_user(pool, actor, id, UserPatch::default(), Some(active), false).await?;
+    Ok(o.subordinate_count.unwrap_or(0))
+}
+
+pub async fn reset_password(pool: &PgPool, actor: Uuid, id: Uuid) -> Result<String, AppError> {
+    let o = patch_user(pool, actor, id, UserPatch::default(), None, true).await?;
+    Ok(o.temp_password.unwrap_or_default())
 }
 
 pub async fn list_users(pool: &PgPool, include_inactive: bool, department_id: Option<Uuid>) -> Result<Vec<UserRow>, AppError> {

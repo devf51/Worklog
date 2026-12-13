@@ -72,15 +72,13 @@ struct PatchBody {
 
 async fn patch_user(State(s): State<AppState>, u: CurrentUser, Path(id): Path<Uuid>, Json(b): Json<PatchBody>) -> Result<Json<Value>, AppError> {
     hr_only(&u, Action::HrUsersManage)?;
+    let o = directory::patch_user(&s.pool, u.actor.id, id, b.fields, b.active, b.reset_password).await?;
     let mut out = json!({});
-    if !b.fields.is_empty() {
-        directory::update_user(&s.pool, u.actor.id, id, b.fields).await?;
+    if let Some(n) = o.subordinate_count {
+        out["subordinateCount"] = json!(n);
     }
-    if let Some(active) = b.active {
-        out["subordinateCount"] = json!(directory::set_active(&s.pool, u.actor.id, id, active).await?);
-    }
-    if b.reset_password {
-        out["tempPassword"] = json!(directory::reset_password(&s.pool, u.actor.id, id).await?);
+    if let Some(pw) = o.temp_password {
+        out["tempPassword"] = json!(pw);
     }
     Ok(Json(out))
 }

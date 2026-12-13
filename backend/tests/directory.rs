@@ -219,3 +219,37 @@ async fn every_mutation_writes_audit_log(pool: PgPool) {
     call(&app, Method::DELETE, &dp, &c, None).await;
     n += 1; assert_eq!(count().await, n, "delete dept");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn patch_with_invalid_field_changes_nothing(pool: PgPool) {
+    let (app, hr, c) = setup(pool.clone()).await;
+    let (st, v) = call(&app, Method::PATCH, &format!("/api/hr/users/{hr}"), &c,
+        Some(json!({ "name": "X", "active": false, "resetPassword": true }))).await;
+    assert_eq!((st, v["error"].as_str()), (422, Some("SELF_DEACTIVATE")));
+    let (name, active): (String, bool) = sqlx::query_as("SELECT name, active FROM users WHERE id = $1").bind(hr).fetch_one(&pool).await.unwrap();
+    assert_eq!((name.as_str(), active), ("hr@x.com", true));
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM audit_log").fetch_one(&pool).await.unwrap();
+    assert_eq!(n, 0);
+    assert_eq!(call(&app, Method::GET, "/api/me", &c, None).await.0, 200);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn concurrent_opposite_manager_changes_cannot_create_cycle(pool: PgPool) {
+    let (_, hr, _) = setup(pool.clone()).await;
+    for _ in 0..5 {
+        sqlx::query("UPDATE users SET manager_id = NULL").execute(&pool).await.unwrap();
+        let (a, _) = seed_user(&pool, &format!("a{}@x.com", Uuid::new_v4()), "employee", None).await;
+        let (b, _) = seed_user(&pool, &format!("b{}@x.com", Uuid::new_v4()), "employee", None).await;
+        let patch = |m| worklog_backend::directory::UserPatch { manager_id: Some(Some(m)), ..Default::default() };
+        let (r1, r2) = tokio::join!(
+            worklog_backend::directory::update_user(&pool, hr, a, patch(b)),
+            worklog_backend::directory::update_user(&pool, hr, b, patch(a)),
+        );
+        let oks = r1.is_ok() as u8 + r2.is_ok() as u8;
+        let cycles = [&r1, &r2].iter().filter(|r| matches!(r, Err(worklog_backend::error::AppError::ManagerCycle))).count();
+        assert_eq!((oks, cycles), (1, 1));
+        let (both,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE id IN ($1, $2) AND manager_id IS NOT NULL")
+            .bind(a).bind(b).fetch_one(&pool).await.unwrap();
+        assert_eq!(both, 1);
+    }
+}
