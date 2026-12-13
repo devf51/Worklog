@@ -1,0 +1,22 @@
+use std::{env, net::SocketAddr};
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub database_url: String,
+    pub bind_addr: SocketAddr,
+    pub app_origin: String,
+    pub cookie_secure: bool,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, String> {
+        let database_url = env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
+        let bind_addr = env::var("BIND_ADDR")
+            .unwrap_or_else(|_| "127.0.0.1:8080".into())
+            .parse()
+            .map_err(|e| format!("BIND_ADDR: {e}"))?;
+        let app_origin = env::var("APP_ORIGIN").map_err(|_| "APP_ORIGIN is required")?;
+        let cookie_secure = env::var("COOKIE_SECURE").is_ok_and(|v| v == "true" || v == "1");
+        Ok(Self { database_url, bind_addr, app_origin, cookie_secure })
+    }
+}

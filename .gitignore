@@ -6,7 +6,7 @@ web/.next/
 web/out/
 
 # Rust
-extractor/target/
+backend/target/
 
 # env และความลับ
 .env
