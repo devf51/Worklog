@@ -160,3 +160,34 @@ async fn mutating_request_without_or_with_wrong_origin_is_403(pool: PgPool) {
     let (st, _) = send(&app, axum::http::Request::get("/api/health").body(Body::empty()).unwrap()).await;
     assert_eq!(st, 200);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn failures_outside_window_do_not_lock(pool: PgPool) {
+    let (_, pw) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let app = test_app(pool.clone());
+    for _ in 0..4 {
+        assert_eq!(login_status(&app, "a@x.com", "wrong-password-1").await.0, 422);
+    }
+    sqlx::query("UPDATE login_failures SET window_started_at = now() - interval '16 minutes'").execute(&pool).await.unwrap();
+    assert_eq!(login_status(&app, "a@x.com", "wrong-password-1").await.0, 422);
+    assert_eq!(login_status(&app, "a@x.com", &pw).await.0, 200);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn concurrent_failures_cannot_exceed_limit(pool: PgPool) {
+    let (_, pw) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let app = test_app(pool.clone());
+    let tasks: Vec<_> = (0..10)
+        .map(|_| {
+            let app = app.clone();
+            tokio::spawn(async move { login_status(&app, "a@x.com", "wrong-password-1").await.0 })
+        })
+        .collect();
+    for t in tasks {
+        assert_eq!(t.await.unwrap(), 422);
+    }
+    let (count, locked): (i32, bool) = sqlx::query_as("SELECT count, locked_until > now() FROM login_failures")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!((count, locked), (5, true), "only 5 attempts may be counted/verified");
+    assert_eq!(login_status(&app, "a@x.com", &pw).await.0, 422);
+}

@@ -49,16 +49,44 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| hash_password("dummy-password-for-timing"))
 }
 
+/// Atomically claims one login attempt for `email`: counts it, and locks the account when it is the
+/// 5th within the 15-minute window. Returns false (nothing counted) if the account was already locked.
+/// A successful login deletes the row, which refunds the claim.
+async fn claim_attempt(pool: &PgPool, email: &str) -> Result<bool, AppError> {
+    let fresh = "(login_failures.locked_until <= now() OR login_failures.window_started_at <= now() - make_interval(mins => $3))";
+    let locked = "login_failures.locked_until > now()";
+    let new_count = format!("CASE WHEN {fresh} THEN 1 ELSE login_failures.count + 1 END");
+    // The row lock serialises concurrent attempts for the same email until the count is written.
+    let mut tx = pool.begin().await?;
+    let was_locked: Option<(bool,)> =
+        sqlx::query_as("SELECT COALESCE(locked_until > now(), false) FROM login_failures WHERE email = $1 FOR UPDATE")
+            .bind(email)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let was_locked = was_locked.is_some_and(|(l,)| l);
+    let sql = format!(
+        "INSERT INTO login_failures (email, count, window_started_at, locked_until) VALUES ($1, 1, now(), NULL) \
+         ON CONFLICT (email) DO UPDATE SET \
+           count = CASE WHEN {locked} THEN login_failures.count ELSE {new_count} END, \
+           window_started_at = CASE WHEN {locked} THEN login_failures.window_started_at WHEN {fresh} THEN now() ELSE login_failures.window_started_at END, \
+           locked_until = CASE WHEN {locked} THEN login_failures.locked_until \
+                               WHEN ({new_count}) >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
+        .bind(email)
+        .bind(MAX_FAILURES)
+        .bind(LOCK_MINUTES)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(!was_locked)
+}
+
 /// Ok(None) = bad credentials, unknown/inactive user, or locked (indistinguishable to the caller).
 pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<(String, bool)>, AppError> {
     let email = email.trim().to_lowercase();
-    let locked: Option<(bool,)> =
-        sqlx::query_as("SELECT locked_until > now() FROM login_failures WHERE email = $1 AND locked_until IS NOT NULL")
-            .bind(&email)
-            .fetch_optional(pool)
-            .await?;
-    if locked.is_some_and(|(l,)| l) {
-        return Ok(None);
+    if !claim_attempt(pool, &email).await? {
+        return Ok(None); // locked: reject without verifying
     }
     let user: Option<(Uuid, String, bool)> = sqlx::query_as(
         "SELECT id, password_hash, must_change_password FROM users WHERE lower(email) = $1 AND active",
@@ -70,20 +98,7 @@ pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<
     let phc = user.as_ref().map_or(dummy_hash(), |u| u.1.as_str());
     let ok = verify_password(password, phc) && user.is_some();
     let Some((id, _, must_change)) = user.filter(|_| ok) else {
-        // shortcut: no failure timestamp in schema, so the 5 failures are not windowed to 15 min; the counter resets on success or after a lock expires.
-        sqlx::query(
-            "INSERT INTO login_failures (email, count, locked_until) VALUES ($1, 1, NULL) \
-             ON CONFLICT (email) DO UPDATE SET \
-               count = CASE WHEN login_failures.locked_until <= now() THEN 1 ELSE login_failures.count + 1 END, \
-               locked_until = CASE WHEN (CASE WHEN login_failures.locked_until <= now() THEN 1 ELSE login_failures.count + 1 END) >= $2 \
-                              THEN now() + make_interval(mins => $3) ELSE NULL END",
-        )
-        .bind(&email)
-        .bind(MAX_FAILURES)
-        .bind(LOCK_MINUTES)
-        .execute(pool)
-        .await?;
-        return Ok(None);
+        return Ok(None); // the claim already counted this failure
     };
     sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&email).execute(pool).await?;
     Ok(Some((create_session(pool, id).await?, must_change)))
