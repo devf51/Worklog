@@ -5,6 +5,8 @@ pub mod directory;
 pub mod error;
 pub mod model;
 pub mod origin;
+pub mod pdf;
+pub mod reports;
 pub mod routes;
 pub mod state;
 

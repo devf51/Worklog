@@ -1,10 +1,16 @@
 pub mod auth;
 pub mod hr_admin;
 pub mod me;
+pub mod reports;
+pub mod reviews;
+pub mod team;
 
 use crate::state::AppState;
 use axum::Router;
 
 pub fn router() -> Router<AppState> {
     Router::new().merge(auth::router()).merge(me::router()).merge(hr_admin::router())
+        .merge(reports::router())
+        .merge(reviews::router())
+        .merge(team::router())
 }

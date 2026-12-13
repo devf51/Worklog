@@ -1,4 +1,4 @@
-use crate::{auth::{self, CurrentUser, COOKIE}, error::AppError, model::Role, state::AppState};
+use crate::{reports, auth::{self, CurrentUser, COOKIE}, error::AppError, model::Role, state::AppState};
 use axum::{extract::State, http::StatusCode, routing::{get, post}, Json, Router};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
@@ -8,14 +8,11 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn me(State(state): State<AppState>, u: CurrentUser) -> Result<Json<serde_json::Value>, AppError> {
-    let (is_manager, pending): (bool, i64) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE manager_id = $1 AND active), \
-                (SELECT count(*) FROM report_versions v JOIN reports r ON r.id = v.report_id \
-                   JOIN users o ON o.id = r.owner_id WHERE o.manager_id = $1 AND v.status = 'pending')",
-    )
-    .bind(u.actor.id)
-    .fetch_one(&state.pool)
-    .await?;
+    let is_manager: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE manager_id = $1 AND active)")
+        .bind(u.actor.id)
+        .fetch_one(&state.pool)
+        .await?;
+    let pending = reports::pending_count(&state.pool, &u.actor).await?;
     Ok(Json(serde_json::json!({
         "id": u.actor.id,
         "name": u.name,

@@ -11,6 +11,8 @@ pub enum Role {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum VersionStatus {
     Pending,
     Confirmed,
