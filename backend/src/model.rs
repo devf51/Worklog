@@ -2,6 +2,8 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Role {
     Employee,
     Hr,

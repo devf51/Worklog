@@ -1,6 +1,7 @@
 pub mod access;
 pub mod auth;
 pub mod config;
+pub mod directory;
 pub mod error;
 pub mod model;
 pub mod origin;
