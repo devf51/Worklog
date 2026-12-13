@@ -279,20 +279,30 @@ pub async fn list_team(pool: &PgPool, actor: &Actor) -> Result<Vec<TeamMember>, 
     .await?)
 }
 
-/// Direct manager: every status. HR: only people's confirmed versions.
-pub async fn list_reports_of(pool: &PgPool, actor: &Actor, person_id: Uuid) -> Result<Vec<ReportRow>, AppError> {
-    let manager: Option<Option<Uuid>> = sqlx::query_scalar("SELECT manager_id FROM users WHERE id = $1")
+async fn manager_of(pool: &PgPool, person_id: Uuid) -> Result<Option<Uuid>, AppError> {
+    let m: Option<Option<Uuid>> = sqlx::query_scalar("SELECT manager_id FROM users WHERE id = $1")
         .bind(person_id)
         .fetch_optional(pool)
         .await?;
-    let manager = manager.ok_or(AppError::NotFound)?;
-    if can(actor, Action::TeamView, &Target { member_manager_id: manager, ..Default::default() }) {
-        portfolio(pool, person_id, false).await
-    } else if can(actor, Action::HrView, &Target::default()) {
-        portfolio(pool, person_id, true).await
-    } else {
-        Err(AppError::NotFound)
+    m.ok_or(AppError::NotFound)
+}
+
+/// Direct manager only: every status of a team member's reports.
+pub async fn list_team_member_reports(pool: &PgPool, actor: &Actor, person_id: Uuid) -> Result<Vec<ReportRow>, AppError> {
+    let manager = manager_of(pool, person_id).await?;
+    if !can(actor, Action::TeamView, &Target { member_manager_id: manager, ..Default::default() }) {
+        return Err(AppError::NotFound);
     }
+    portfolio(pool, person_id, false).await
+}
+
+/// HR view (used by the /api/hr/people routes): only confirmed versions, latest confirmed per report.
+pub async fn list_confirmed_reports_of(pool: &PgPool, actor: &Actor, person_id: Uuid) -> Result<Vec<ReportRow>, AppError> {
+    manager_of(pool, person_id).await?;
+    if !can(actor, Action::HrView, &Target::default()) {
+        return Err(AppError::NotFound);
+    }
+    portfolio(pool, person_id, true).await
 }
 
 /// Newest first; only versions the actor may read. None visible => NotFound.

@@ -11,5 +11,5 @@ async fn team(State(s): State<AppState>, u: CurrentUser) -> Result<Json<Vec<repo
 }
 
 async fn member_reports(State(s): State<AppState>, u: CurrentUser, Path(id): Path<Uuid>) -> Result<Json<Vec<reports::ReportRow>>, AppError> {
-    Ok(Json(reports::list_reports_of(&s.pool, &u.actor, id).await?))
+    Ok(Json(reports::list_team_member_reports(&s.pool, &u.actor, id).await?))
 }

@@ -170,7 +170,7 @@ async fn new_version_after_confirmed_keeps_old_visible_to_hr(pool: PgPool) {
     let (r, v1) = (id(&v, "reportId"), id(&v, "versionId"));
     assert_eq!(call(&w.app, Method::POST, &format!("/api/versions/{v1}/confirm"), &w.b, None).await.0, 204);
     assert_eq!(new_version(&w.app, &w.a, &r, &pdf("2")).await.0, 201);
-    let rows = reports::list_reports_of(&w.pool, &actor(w.carol, Role::Hr), w.alice).await.unwrap();
+    let rows = reports::list_confirmed_reports_of(&w.pool, &actor(w.carol, Role::Hr), w.alice).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].latest.version_no, 1);
     assert_eq!(rows[0].latest_confirmed.as_ref().unwrap().id.to_string(), v1);
@@ -258,7 +258,7 @@ async fn hr_sees_only_confirmed_in_portfolio_and_versions(pool: PgPool) {
     let (_, v2) = upload(&w.app, &w.a, "b.pdf", &pdf("2")).await;
     call(&w.app, Method::POST, &format!("/api/versions/{}/confirm", id(&v1, "versionId")), &w.b, None).await;
     let hr = actor(w.carol, Role::Hr);
-    let rows = reports::list_reports_of(&w.pool, &hr, w.alice).await.unwrap();
+    let rows = reports::list_confirmed_reports_of(&w.pool, &hr, w.alice).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].report_id.to_string(), id(&v1, "reportId"));
     let r2: Uuid = id(&v2, "reportId").parse().unwrap();
@@ -266,7 +266,7 @@ async fn hr_sees_only_confirmed_in_portfolio_and_versions(pool: PgPool) {
     assert_eq!(reports::versions_of(&w.pool, &hr, id(&v1, "reportId").parse().unwrap()).await.unwrap().len(), 1);
     // an unrelated employee gets nothing
     assert!(matches!(
-        reports::list_reports_of(&w.pool, &actor(Uuid::new_v4(), Role::Employee), w.alice).await,
+        reports::list_confirmed_reports_of(&w.pool, &actor(Uuid::new_v4(), Role::Employee), w.alice).await,
         Err(AppError::NotFound)
     ));
 }
@@ -333,9 +333,8 @@ async fn team_lists_direct_reports_with_pending_count(pool: PgPool) {
     let (st, rows) = call(&w.app, Method::GET, &p, &w.b, None).await;
     assert_eq!((st, rows.as_array().unwrap().len()), (200, 2));
     assert_eq!(call(&w.app, Method::GET, &p, &w.d, None).await.0, 404);
-    // HR reaches the same data only through the confirmed-only view
-    let (_, rows) = call(&w.app, Method::GET, &p, &w.c, None).await;
-    assert_eq!(rows.as_array().unwrap().len(), 1);
+    // HR who is not the direct manager is refused on the team route
+    assert_eq!(call(&w.app, Method::GET, &p, &w.c, None).await.0, 404);
 }
 
 #[sqlx::test(migrations = "./migrations")]
