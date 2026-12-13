@@ -18,6 +18,7 @@ test("after login HR lands on /hr/people, manager on /reviews, employee on /my-w
   for (const [who, path] of [["hr", "/hr/people"], ["manager", "/reviews"], ["employee", "/my-work"]] as const) {
     await loginAs(page, who);
     await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toBeVisible(); // nav loaded; no /api/me in flight
     await page.context().clearCookies();
   }
 });
@@ -29,7 +30,9 @@ test("login page shows the reset hint", async ({ page }) => {
 
 test("a session lost mid-visit sends the user to /login and back", async ({ page }) => {
   await loginAs(page, "employee");
+  await expect(page).toHaveURL(/\/my-work$/);
   await page.goto("/change-password");
+  await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toBeVisible();
   await page.context().clearCookies();
   await page.getByLabel("รหัสผ่านปัจจุบัน").fill("e2e-password-123");
   await page.getByLabel("รหัสผ่านใหม่", { exact: true }).fill("another-password-456");
