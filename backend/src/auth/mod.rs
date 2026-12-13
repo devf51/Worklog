@@ -49,37 +49,32 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| hash_password("dummy-password-for-timing"))
 }
 
-/// Atomically claims one login attempt for `email`: counts it, and locks the account when it is the
-/// 5th within the 15-minute window. Returns false (nothing counted) if the account was already locked.
-/// A successful login deletes the row, which refunds the claim.
+/// Atomically claims one login attempt for `email` with a single upsert and counts it; the account locks
+/// on the 5th attempt in a 15-minute window. Only attempts 1..=5 of a window may verify the password
+/// (later ones, including while locked, keep counting but are refused). Success deletes the row.
 async fn claim_attempt(pool: &PgPool, email: &str) -> Result<bool, AppError> {
-    let fresh = "(login_failures.locked_until <= now() OR login_failures.window_started_at <= now() - make_interval(mins => $3))";
-    let locked = "login_failures.locked_until > now()";
-    let new_count = format!("CASE WHEN {fresh} THEN 1 ELSE login_failures.count + 1 END");
-    // The row lock serialises concurrent attempts for the same email until the count is written.
-    let mut tx = pool.begin().await?;
-    let was_locked: Option<(bool,)> =
-        sqlx::query_as("SELECT COALESCE(locked_until > now(), false) FROM login_failures WHERE email = $1 FOR UPDATE")
-            .bind(email)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let was_locked = was_locked.is_some_and(|(l,)| l);
+    let locked = "COALESCE(login_failures.locked_until > now(), false)";
+    let reset = format!(
+        "(NOT {locked} AND (COALESCE(login_failures.locked_until <= now(), false) \
+          OR login_failures.window_started_at <= now() - make_interval(mins => $3)))"
+    );
+    let new_count = format!("CASE WHEN {reset} THEN 1 ELSE login_failures.count + 1 END");
     let sql = format!(
         "INSERT INTO login_failures (email, count, window_started_at, locked_until) VALUES ($1, 1, now(), NULL) \
          ON CONFLICT (email) DO UPDATE SET \
-           count = CASE WHEN {locked} THEN login_failures.count ELSE {new_count} END, \
-           window_started_at = CASE WHEN {locked} THEN login_failures.window_started_at WHEN {fresh} THEN now() ELSE login_failures.window_started_at END, \
+           count = {new_count}, \
+           window_started_at = CASE WHEN {reset} THEN now() ELSE login_failures.window_started_at END, \
            locked_until = CASE WHEN {locked} THEN login_failures.locked_until \
-                               WHEN ({new_count}) >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END"
+                               WHEN ({new_count}) >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END \
+         RETURNING count"
     );
-    sqlx::query(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
+    let (count,): (i32,) = sqlx::query_as(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
         .bind(email)
         .bind(MAX_FAILURES)
         .bind(LOCK_MINUTES)
-        .execute(&mut *tx)
+        .fetch_one(pool)
         .await?;
-    tx.commit().await?;
-    Ok(!was_locked)
+    Ok(count <= MAX_FAILURES)
 }
 
 /// Ok(None) = bad credentials, unknown/inactive user, or locked (indistinguishable to the caller).
@@ -130,4 +125,24 @@ pub async fn change_password(
         .execute(pool)
         .await?;
     revoke_all_sessions(pool, user_id, Some(keep_token)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn concurrent_claims_allow_exactly_five(pool: PgPool) {
+        let tasks: Vec<_> = (0..10)
+            .map(|_| {
+                let pool = pool.clone();
+                tokio::spawn(async move { claim_attempt(&pool, "fresh@x.com").await.unwrap() })
+            })
+            .collect();
+        let mut allowed = 0;
+        for t in tasks {
+            allowed += t.await.unwrap() as usize;
+        }
+        assert_eq!(allowed, 5);
+    }
 }
