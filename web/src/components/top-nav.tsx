@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { clientApi } from "@/lib/client-api";
 
 type Me = { name: string; role: "employee" | "hr"; isManager: boolean; pendingReviewCount: number; mustChangePassword: boolean };
 
@@ -12,7 +13,7 @@ export function TopNav() {
   useEffect(() => {
     if (path === "/login") return;
     let live = true;
-    fetch("/api/me")
+    clientApi("/api/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((m) => live && setMe(m))
       .catch(() => {});

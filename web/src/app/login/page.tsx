@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { safeNext } from "@/lib/safe-next";
 
 const field = "w-full rounded-default border border-input bg-card px-gutter-md py-gutter-sm font-body text-body-lg text-on-card placeholder:text-on-surface-variant focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring";
 
@@ -25,9 +26,7 @@ export default function LoginPage() {
       if (res.status === 422) return setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง");
       if (!res.ok) return setError("เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้งในอีกสักครู่");
       const { mustChangePassword } = await res.json();
-      const next = new URLSearchParams(location.search).get("next");
-      // Only same-site paths: "//host" would be an open redirect.
-      const safe = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      const safe = safeNext(new URLSearchParams(location.search).get("next"));
       location.assign(mustChangePassword ? "/change-password" : safe);
     } catch {
       setError("เชื่อมต่อระบบไม่ได้ ลองอีกครั้งในอีกสักครู่");

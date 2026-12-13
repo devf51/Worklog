@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { clientApi } from "@/lib/client-api";
 import { Toast } from "@/components/toast";
 
 const field = "w-full rounded-default border border-input bg-card px-gutter-md py-gutter-sm font-body text-body-lg text-on-card focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring";
@@ -25,7 +26,7 @@ export default function ChangePasswordPage() {
     if (next !== String(f.get("confirm"))) return setError("ยืนยันรหัสผ่านใหม่ไม่ตรงกัน");
     setBusy(true);
     try {
-      const res = await fetch("/api/me/password", {
+      const res = await clientApi("/api/me/password", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ current, next }),

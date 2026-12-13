@@ -26,3 +26,14 @@ test("login page shows the reset hint", async ({ page }) => {
   await page.goto("/login");
   await expect(page.getByText("ติดต่อ HR เพื่อรีเซ็ตรหัสผ่าน")).toBeVisible();
 });
+
+test("a session lost mid-visit sends the user to /login and back", async ({ page }) => {
+  await loginAs(page, "employee");
+  await page.goto("/change-password");
+  await page.context().clearCookies();
+  await page.getByLabel("รหัสผ่านปัจจุบัน").fill("e2e-password-123");
+  await page.getByLabel("รหัสผ่านใหม่", { exact: true }).fill("another-password-456");
+  await page.getByLabel("ยืนยันรหัสผ่านใหม่").fill("another-password-456");
+  await page.getByRole("button", { name: "บันทึกรหัสผ่านใหม่" }).click();
+  await expect(page).toHaveURL(/\/login\?next=%2Fchange-password$/);
+});
