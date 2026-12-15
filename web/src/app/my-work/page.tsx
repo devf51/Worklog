@@ -18,11 +18,13 @@ export default function MyWorkPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   const done = (msg: string) => { setDialog(null); setToast(msg); reports.reload(); };
 
   async function withdraw(row: ReportRow) {
-    const res = await clientApi(`/api/versions/${row.latest.id}/withdraw`, { method: "POST" });
+    setWithdrawing(true);
+    const res = await clientApi(`/api/versions/${row.latest.id}/withdraw`, { method: "POST" }).finally(() => setWithdrawing(false));
     if (res.ok) return done("ถอนรายงานแล้ว");
     if (res.status === 409) { setDialog(null); setToast("รายการนี้เปลี่ยนไปแล้ว โหลดรายการใหม่ให้แล้ว"); return reports.reload(); }
     setWithdrawError("ถอนไม่สำเร็จ ลองอีกครั้งในอีกสักครู่");
@@ -81,7 +83,7 @@ export default function MyWorkPage() {
           {withdrawError && <p role="alert" className="mb-gutter-md font-body text-body-md text-on-card">{withdrawError}</p>}
           <div className="flex justify-end gap-gutter-sm border-t border-border pt-gutter-md">
             <button type="button" className={btn} onClick={() => setDialog(null)}>ยกเลิก</button>
-            <button type="button" className="inline-flex items-center rounded-default bg-destructive px-gutter-md py-gutter-sm font-label text-label-lg text-on-destructive hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => withdraw(dialog.row)}>ยืนยันการถอน</button>
+            <button type="button" className="inline-flex items-center rounded-default bg-destructive px-gutter-md py-gutter-sm font-label text-label-lg text-on-destructive hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" disabled={withdrawing} onClick={() => withdraw(dialog.row)}>ยืนยันการถอน</button>
           </div>
         </Modal>
       )}

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { isUuid } from "@/lib/uuid";
 import { useApi } from "@/lib/use-api";
 import type { ReportRow } from "@/lib/types";
 import { EmptyState, ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
@@ -23,7 +24,8 @@ export default function MemberPortfolioPage() {
 function Portfolio() {
   const { personId } = useParams<{ personId: string }>();
   const team = useApi<TeamMember[]>("/api/team"); // no single-person endpoint: the name comes from the list
-  const reports = useApi<ReportRow[]>(`/api/team/${personId}/reports`);
+  const reports = useApi<ReportRow[]>(isUuid(personId) ? `/api/team/${personId}/reports` : null);
+  if (!isUuid(personId)) return <NotFoundState message="ไม่พบข้อมูลหรือลูกทีมที่คุณต้องการ" />;
   if (team.loading || reports.loading) return <Skeleton rows={3} />;
   if (reports.notFound || (team.data && !team.data.some((m) => m.id === personId))) return <NotFoundState message="ไม่พบข้อมูลหรือลูกทีมที่คุณต้องการ" />;
   if (team.error || reports.error || !reports.data) return <ErrorState message={LOAD_ERROR} onRetry={() => { team.reload(); reports.reload(); }} />;

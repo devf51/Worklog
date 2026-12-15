@@ -309,7 +309,7 @@ function Reassign({ manager, managers, onClose, onDone }: { manager: UserRow; ma
       for (const s of members) {
         if (!choice[s.id]) continue;
         const res = await clientApi(`/api/hr/users/${s.id}`, json("PATCH", { managerId: choice[s.id] }));
-        if (!res.ok) { setError(`${s.name}: ${await errorText(res)}`); return; }
+        if (!res.ok) { setError(`${s.name}: ${await errorText(res)}`); subs.reload(); return; }
         left -= 1;
       }
       onDone(left);

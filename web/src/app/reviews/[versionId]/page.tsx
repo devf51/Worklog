@@ -4,6 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { clientApi } from "@/lib/client-api";
 import { daysSince, formatThaiDate } from "@/lib/thai-date";
+import { isUuid } from "@/lib/uuid";
 import { useApi } from "@/lib/use-api";
 import type { Version } from "@/lib/types";
 import { ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
@@ -36,16 +37,17 @@ function Review() {
   const reportId = useSearchParams().get("report");
   const pending = useApi<PendingRow[]>("/api/reviews/pending");
   // No "get one version" endpoint: the report's versions tell "changed since" apart from "not yours / not there".
-  const versions = useApi<Version[]>(reportId ? `/api/reports/${reportId}/versions` : null);
+  const valid = isUuid(reportId) && isUuid(versionId);
+  const versions = useApi<Version[]>(valid ? `/api/reports/${reportId}/versions` : null);
   const reload = () => { pending.reload(); versions.reload(); };
 
-  if (!reportId || versions.notFound) return <NotFoundState />;
+  if (!valid || versions.notFound) return <NotFoundState />;
   if (pending.error || versions.error) return <ErrorState message={LOAD_ERROR} onRetry={reload} />;
   if (pending.loading || versions.loading || !pending.data || !versions.data) return <Skeleton rows={3} />;
   const version = versions.data.find((v) => v.id === versionId);
   if (!version) return <NotFoundState />;
   const row = pending.data.find((p) => p.versionId === versionId);
-  return <Detail version={version} row={row ?? null} reportId={reportId} onStale={reload} />;
+  return <Detail version={version} row={row ?? null} reportId={reportId!} onStale={reload} />;
 }
 
 function Detail({ version, row, reportId, onStale }: { version: Version; row: PendingRow | null; reportId: string; onStale: () => void }) {

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { isUuid } from "@/lib/uuid";
 import { useApi } from "@/lib/use-api";
 import type { PersonRow, ReportRow } from "@/lib/types";
 import { EmptyState, ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
@@ -23,7 +24,8 @@ export default function PortfolioPage() {
 function Portfolio() {
   const { personId } = useParams<{ personId: string }>();
   const people = useApi<PersonRow[]>("/api/hr/people?includeInactive=true"); // no single-person endpoint: name and numbers come from the list
-  const reports = useApi<ReportRow[]>(`/api/hr/people/${personId}/reports`);
+  const reports = useApi<ReportRow[]>(isUuid(personId) ? `/api/hr/people/${personId}/reports` : null);
+  if (!isUuid(personId)) return <NotFoundState />;
   if (people.loading || reports.loading) return <Skeleton rows={3} />;
   const p = people.data?.find((x) => x.id === personId);
   if (reports.notFound || (people.data && !p)) return <NotFoundState />;

@@ -120,3 +120,11 @@ test("a manager cannot open someone else's team member", async ({ page, playwrig
   await page.goto(`/team/${lonely.id}`);
   await expect(page.getByText("ไม่พบ", { exact: true })).toBeVisible();
 });
+
+test("ids that are not uuids never reach the API: ไม่พบ", async ({ page }) => {
+  await signIn(page, "manager");
+  await page.goto("/reviews/not-a-uuid?report=../../hr/users");
+  await expect(page.getByText("ไม่พบ", { exact: true })).toBeVisible();
+  await page.goto("/team/..%2F..%2Fhr");
+  await expect(page.getByText("ไม่พบ", { exact: true })).toBeVisible();
+});
