@@ -1,9 +1,8 @@
 import { redirect } from "next/navigation";
 import { serverApi } from "@/lib/api";
 
+// Spec: everyone lands on "งานของฉัน"; only the session check lives here.
 export default async function Home() {
   const res = await serverApi("/api/me");
-  if (!res.ok) redirect("/login");
-  const me: { role: "employee" | "hr"; isManager: boolean } = await res.json();
-  redirect(me.role === "hr" ? "/hr/people" : me.isManager ? "/reviews" : "/my-work");
+  redirect(res.ok ? "/my-work" : "/login");
 }

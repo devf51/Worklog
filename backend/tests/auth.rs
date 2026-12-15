@@ -40,6 +40,7 @@ async fn login_sets_cookie_and_me_returns_user(pool: PgPool) {
     assert_eq!(me["id"], id.to_string());
     assert_eq!(me["role"], "employee");
     assert_eq!(me["isManager"], false);
+    assert_eq!(me["hasManager"], false);
     assert_eq!(me["pendingReviewCount"], 0);
     assert_eq!(me["mustChangePassword"], false);
     let (st, _) = send(&app, req(Method::GET, "/api/me").body(Body::empty()).unwrap()).await;

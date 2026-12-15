@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clientApi } from "@/lib/client-api";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 type Me = { name: string; role: "employee" | "hr"; isManager: boolean; pendingReviewCount: number; mustChangePassword: boolean };
 
@@ -57,12 +58,13 @@ export function TopNav() {
         <div className="flex min-w-0 items-center gap-gutter-lg">
           <Link href="/" className={`flex items-center gap-gutter-sm rounded-sm text-on-card ${ring}`}>
             <span className="material-symbols-outlined text-headline-md text-accent" aria-hidden="true">folder_check</span>
-            <span className="whitespace-nowrap font-title text-title-md">ระบบหลักฐานงาน</span>
+            <span className="truncate font-title text-title-md">ระบบประเมินพนักงานด้วยหลักฐานงาน</span>
           </Link>
           <nav aria-label="เมนูหลัก" className="hidden items-center gap-gutter-xs md:flex">{linkEls}</nav>
         </div>
-        {me && (
-          <div className="flex items-center gap-gutter-sm">
+        <div className="flex items-center gap-gutter-sm">
+          <ThemeToggle />
+          {me && (<>
             <details className="group relative">
               <summary className={`flex cursor-pointer list-none items-center gap-gutter-xs rounded-default bg-secondary px-gutter-sm py-gutter-sm font-label text-label-lg text-on-secondary ${ring}`}>
                 <span className="material-symbols-outlined text-title-lg" aria-hidden="true">account_circle</span>
@@ -77,8 +79,8 @@ export function TopNav() {
               <span className="hidden sm:inline">ออกจากระบบ</span>
               <span className="sr-only sm:hidden">ออกจากระบบ</span>
             </button>
-          </div>
-        )}
+          </>)}
+        </div>
       </div>
       {links.length > 0 && (
         <nav aria-label="เมนูหลัก (มือถือ)" className="flex gap-gutter-xs overflow-x-auto border-t border-border px-gutter-md py-gutter-xs md:hidden">{linkEls}</nav>

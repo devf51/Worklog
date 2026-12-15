@@ -14,7 +14,7 @@ export default function LoginPage() {
     const f = new FormData(e.currentTarget);
     const email = String(f.get("email")).trim();
     const password = String(f.get("password"));
-    if (!email || !password) return setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง");
+    if (!email || !password) return setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง หากลองหลายครั้งแล้วยังเข้าไม่ได้ รอสักครู่หรือติดต่อ HR");
     setError(null);
     setBusy(true);
     try {
@@ -23,7 +23,7 @@ export default function LoginPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      if (res.status === 422) return setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง");
+      if (res.status === 422) return setError("อีเมลหรือรหัสผ่านไม่ถูกต้อง หากลองหลายครั้งแล้วยังเข้าไม่ได้ รอสักครู่หรือติดต่อ HR");
       if (!res.ok) return setError("เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้งในอีกสักครู่");
       const { mustChangePassword } = await res.json();
       const safe = safeNext(new URLSearchParams(location.search).get("next"));
@@ -82,7 +82,7 @@ export default function LoginPage() {
             </button>
           </form>
           <footer className="mt-gutter-lg border-t border-border pt-gutter-md text-center">
-            <p className="font-body text-body-sm text-on-surface-variant">ลืมรหัสผ่าน? ติดต่อ HR เพื่อรีเซ็ตรหัสผ่าน</p>
+            <p className="font-body text-body-sm text-on-surface-variant">ลืมรหัสผ่านให้ติดต่อ HR</p>
           </footer>
         </section>
       </main>

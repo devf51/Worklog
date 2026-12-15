@@ -12,12 +12,17 @@ async fn me(State(state): State<AppState>, u: CurrentUser) -> Result<Json<serde_
         .bind(u.actor.id)
         .fetch_one(&state.pool)
         .await?;
+    let has_manager: bool = sqlx::query_scalar("SELECT manager_id IS NOT NULL FROM users WHERE id = $1")
+        .bind(u.actor.id)
+        .fetch_one(&state.pool)
+        .await?;
     let pending = reports::pending_count(&state.pool, &u.actor).await?;
     Ok(Json(serde_json::json!({
         "id": u.actor.id,
         "name": u.name,
         "role": match u.actor.role { Role::Employee => "employee", Role::Hr => "hr" },
         "isManager": is_manager,
+        "hasManager": has_manager,
         "pendingReviewCount": pending,
         "mustChangePassword": u.must_change_password,
     })))

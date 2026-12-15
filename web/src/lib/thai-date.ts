@@ -10,7 +10,10 @@ export function formatThaiDate(d: Date | string): string {
   return fmt.format(new Date(d));
 }
 
-/** Whole days elapsed between `d` and `now`. */
+const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" });
+const dayNumber = (d: Date) => Date.parse(day.format(d)) / 86_400_000;
+
+/** Calendar days (Asia/Bangkok) from `d` to `now`, the same count the backend uses for the HR numbers. */
 export function daysSince(d: Date | string, now: Date = new Date()): number {
-  return Math.floor((now.getTime() - new Date(d).getTime()) / 86_400_000);
+  return dayNumber(now) - dayNumber(new Date(d));
 }

@@ -1,0 +1,5 @@
+import type { Status } from "@/components/status-badge";
+
+export type Version = { id: string; versionNo: number; fileName: string; status: Status; uploadedAt: string; reviewedAt: string | null; reviewComment: string | null; reviewerName: string | null };
+export type ReportRow = { reportId: string; latest: Version; latestConfirmed: Version | null };
+export type Me = { id: string; name: string; role: "employee" | "hr"; isManager: boolean; hasManager: boolean; pendingReviewCount: number; mustChangePassword: boolean };

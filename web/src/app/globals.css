@@ -1,54 +1,55 @@
 @import "tailwindcss";
 
-/* Design tokens: moved from the tailwind.config in docs/design/ui.md (same names). */
+/* Design tokens: Stitch palette (docs/design/ux_ui). Semantic names stay; dark values are overridden under .dark. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
-  --color-background: #f2ede3;
-  --color-on-background: #1c1a17;
-  --color-card: #fbf9f4;
-  --color-on-card: #1c1a17;
-  --color-primary: #1c1a17;
-  --color-on-primary: #fbf9f4;
-  --color-secondary: #e2d6c1;
-  --color-on-secondary: #1c1a17;
-  --color-muted: #e8e1d3;
-  --color-on-muted: #494740;
-  --color-accent: #b3261e;
-  --color-on-accent: #fbf9f4;
-  --color-destructive: #b3261e;
-  --color-on-destructive: #fbf9f4;
-  --color-border: #d6cdbc;
-  --color-input: #d6cdbc;
-  --color-ring: #b3261e;
-  --color-surface-container-low: #f6f2ea;
-  --color-surface-container-high: #e2d6c1;
-  --color-on-surface-variant: #6e675d;
-  --color-outline: #6e675d;
-  --color-outline-variant: #d6cdbc;
-  --color-status-pending: #fdf3dc;
-  --color-on-status-pending: #7a4e00;
-  --color-status-pending-border: #e3c584;
-  --color-status-verified: #e3f2e9;
-  --color-on-status-verified: #1b5434;
-  --color-status-verified-border: #a5d4b9;
-  --color-status-rejected: #fae6e4;
-  --color-on-status-rejected: #931b15;
-  --color-status-rejected-border: #e5a9a4;
-  --color-status-withdrawn: #e8e1d3;
-  --color-on-status-withdrawn: #494740;
-  --color-status-withdrawn-border: #d6cdbc;
-  --color-status-warning: #fdf3dc;
-  --color-on-status-warning: #8a4b00;
-  --color-status-warning-border: #d9a441;
+  --color-background: #f5f1e6;
+  --color-on-background: #4a3f35;
+  --color-card: #fffcf5;
+  --color-on-card: #4a3f35;
+  --color-primary: #a67c52;
+  --color-on-primary: #1d1d1d;
+  --color-secondary: #e2d8c3;
+  --color-on-secondary: #5c4d3f;
+  --color-muted: #ece5d8;
+  --color-on-muted: #6a5a47;
+  --color-accent: #d4c8aa;
+  --color-on-accent: #4a3f35;
+  --color-border: #dbd0ba;
+  --color-input: #dbd0ba;
+  --color-ring: #a67c52;
+  --color-surface-container-low: #f9f5ea;
+  --color-surface-container-high: #e2d8c3;
+  --color-on-surface-variant: #6a5a47;
+  --color-outline: #6a5a47;
+  --color-outline-variant: #dbd0ba;
+  --color-destructive: #b54a35;
+  --color-on-destructive: #ffffff;
+  --color-status-pending: #8c6239;
+  --color-on-status-pending: #ffffff;
+  --color-status-pending-border: #8c6239;
+  --color-status-verified: #3f6a46;
+  --color-on-status-verified: #ffffff;
+  --color-status-verified-border: #3f6a46;
+  --color-status-rejected: #b54a35;
+  --color-on-status-rejected: #ffffff;
+  --color-status-rejected-border: #b54a35;
+  --color-status-withdrawn: #6e6256;
+  --color-on-status-withdrawn: #ffffff;
+  --color-status-withdrawn-border: #6e6256;
+  --color-status-warning: #8c6239;
+  --color-on-status-warning: #ffffff;
+  --color-status-warning-border: #8c6239;
 
-  --radius-sm: 6px;
-  /* Tailwind v4 hardcodes bare `rounded`, so the mockup's DEFAULT (10px) is `rounded-default`. */
-  --radius-default: 10px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
+  --radius-sm: 2px;
+  --radius-default: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
 
   --spacing-gutter-xs: 4px;
   --spacing-gutter-sm: 8px;
@@ -70,6 +71,10 @@
   --text-headline-lg--line-height: 36px;
   --text-headline-lg--letter-spacing: -0.25px;
   --text-headline-lg--font-weight: 700;
+  --text-headline-sm: 18px;
+  --text-headline-sm--line-height: 26px;
+  --text-headline-sm--letter-spacing: 0px;
+  --text-headline-sm--font-weight: 600;
   --text-headline-md: 22px;
   --text-headline-md--line-height: 30px;
   --text-headline-md--letter-spacing: 0px;
@@ -86,7 +91,7 @@
   --text-body-lg--line-height: 24px;
   --text-body-lg--letter-spacing: 0px;
   --text-body-lg--font-weight: 400;
-  --text-body-md: 14px;
+  --text-body-md: 14.5px;
   --text-body-md--line-height: 22px;
   --text-body-md--letter-spacing: 0px;
   --text-body-md--font-weight: 400;
@@ -94,7 +99,7 @@
   --text-body-sm--line-height: 18px;
   --text-body-sm--letter-spacing: 0px;
   --text-body-sm--font-weight: 400;
-  --text-label-lg: 14px;
+  --text-label-lg: 14.5px;
   --text-label-lg--line-height: 20px;
   --text-label-lg--letter-spacing: 0px;
   --text-label-lg--font-weight: 600;
@@ -102,14 +107,18 @@
   --text-label-md--line-height: 18px;
   --text-label-md--letter-spacing: 0px;
   --text-label-md--font-weight: 500;
-  --text-label-sm: 12px;
-  --text-label-sm--line-height: 16px;
+  --text-label-sm: 12.5px;
+  --text-label-sm--line-height: 18px;
   --text-label-sm--letter-spacing: 0.1px;
   --text-label-sm--font-weight: 500;
-  --text-mono-sm: 13px;
-  --text-mono-sm--line-height: 18px;
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-md--letter-spacing: 0px;
+  --text-mono-md--font-weight: 500;
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
   --text-mono-sm--letter-spacing: 0px;
-  --text-mono-sm--font-weight: 500;
+  --text-mono-sm--font-weight: 400;
 
   --ease-state-change: ease-out;
   --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
@@ -117,12 +126,12 @@
 }
 
 @theme inline {
-  --font-display: var(--font-noto-thai), sans-serif;
-  --font-headline: var(--font-noto-thai), sans-serif;
-  --font-title: var(--font-noto-thai), sans-serif;
-  --font-label: var(--font-noto-thai), sans-serif;
+  --font-display: var(--font-sarabun), sans-serif;
+  --font-headline: var(--font-sarabun), sans-serif;
+  --font-title: var(--font-sarabun), sans-serif;
+  --font-label: var(--font-sarabun), sans-serif;
   --font-body: var(--font-sarabun), sans-serif;
-  --font-mono: var(--font-source-code), monospace;
+  --font-mono: var(--font-jetbrains), monospace;
 }
 
 @utility duration-state-change { transition-duration: 100ms; }
@@ -142,6 +151,31 @@
 }
 
 [hidden] { display: none !important; }
+
+.dark {
+  color-scheme: dark;
+  --color-background: #2d2621;
+  --color-on-background: #ece5d8;
+  --color-card: #3a322c;
+  --color-on-card: #ece5d8;
+  --color-primary: #c0a080;
+  --color-on-primary: #2d2621;
+  --color-secondary: #4a4039;
+  --color-on-secondary: #ece5d8;
+  --color-muted: #312b26;
+  --color-on-muted: #c5bcac;
+  --color-accent: #59493e;
+  --color-on-accent: #ece5d8;
+  --color-border: #4a4039;
+  --color-input: #4a4039;
+  --color-ring: #c0a080;
+  --color-surface-container-low: #332c27;
+  --color-surface-container-high: #4a4039;
+  --color-on-surface-variant: #c5bcac;
+  --color-outline: #c5bcac;
+  --color-outline-variant: #4a4039;
+}
+
 
 /* Browser surfaces take the palette. */
 ::selection { background: var(--color-secondary); color: var(--color-on-secondary); }
