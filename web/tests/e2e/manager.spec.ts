@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { apiAs, pdf, reseed, signIn } from "./fixtures";
 
+test.describe.configure({ mode: "serial" });
 test.beforeAll(reseed);
 
 const row = (page: Page, name: string) => page.getByTestId("pending-row").filter({ hasText: name });
