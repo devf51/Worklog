@@ -58,7 +58,7 @@ export function TopNav() {
         <div className="flex min-w-0 items-center gap-gutter-lg">
           <Link href="/" className={`flex items-center gap-gutter-sm rounded-sm text-on-card ${ring}`}>
             <span className="material-symbols-outlined text-headline-md text-accent" aria-hidden="true">folder_check</span>
-            <span className="truncate font-title text-title-md">ระบบประเมินพนักงานด้วยหลักฐานงาน</span>
+            <span className="sr-only truncate font-title text-title-md sm:not-sr-only">ระบบประเมินพนักงานด้วยหลักฐานงาน</span>
           </Link>
           <nav aria-label="เมนูหลัก" className="hidden items-center gap-gutter-xs md:flex">{linkEls}</nav>
         </div>

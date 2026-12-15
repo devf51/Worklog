@@ -1,4 +1,4 @@
-//! HR people list: only pending and rejected-not-resubmitted counts (no confirmed counts, no ranking).
+//! HR people list: only pending and rejected-not-resubmitted counts (no confirmed counts, never ordered by outcome).
 use crate::{access::{can, Action, Target}, error::AppError, model::Actor};
 use serde::Serialize;
 use sqlx::PgPool;
