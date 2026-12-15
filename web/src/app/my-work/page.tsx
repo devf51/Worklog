@@ -1,19 +1,14 @@
 "use client";
 import { useState } from "react";
 import { clientApi } from "@/lib/client-api";
-import { formatThaiDate } from "@/lib/thai-date";
 import { useApi } from "@/lib/use-api";
 import type { Me, ReportRow } from "@/lib/types";
 import { EmptyState, ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
 import { Modal } from "@/components/modal";
-import { PdfViewer } from "@/components/pdf-viewer";
-import { StatusBadge } from "@/components/status-badge";
+import { ReportCard, btn, primaryBtn } from "@/components/report-card";
 import { Toast } from "@/components/toast";
 import { UploadDialog } from "@/components/upload-dialog";
-import { VersionHistory } from "@/components/version-history";
 
-const btn = "inline-flex items-center gap-gutter-xs rounded-default border border-border bg-card px-gutter-md py-gutter-sm font-label text-label-lg text-on-card hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const primary = "inline-flex items-center gap-gutter-xs rounded-default bg-primary px-gutter-md py-gutter-sm font-label text-label-lg text-on-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 type Dialog = { kind: "new" } | { kind: "version"; row: ReportRow } | { kind: "withdraw"; row: ReportRow } | null;
 
@@ -40,7 +35,7 @@ export default function MyWorkPage() {
           <h1 className="font-headline text-headline-lg text-on-background">งานของฉัน</h1>
           <p className="font-body text-body-md text-on-surface-variant">อัปโหลดรายงานฉบับ PDF ขนาดไม่เกิน 20 MB เพื่อเป็นหลักฐานการทำงาน (ไม่มีช่องกรอกคำอธิบาย)</p>
         </div>
-        <button type="button" className={primary} onClick={() => setDialog({ kind: "new" })}>
+        <button type="button" className={primaryBtn} onClick={() => setDialog({ kind: "new" })}>
           <span className="material-symbols-outlined text-title-md" aria-hidden="true">upload_file</span>
           อัปโหลดรายงานใหม่
         </button>
@@ -57,14 +52,23 @@ export default function MyWorkPage() {
       {reports.error && <ErrorState message={LOAD_ERROR} onRetry={reports.reload} />}
       {reports.notFound && <NotFoundState />}
       {reports.data && reports.data.length === 0 && (
-        <EmptyState action={<button type="button" className={primary} onClick={() => setDialog({ kind: "new" })}>อัปโหลดรายงานใหม่</button>}>
+        <EmptyState action={<button type="button" className={primaryBtn} onClick={() => setDialog({ kind: "new" })}>อัปโหลดรายงานใหม่</button>}>
           <strong className="block font-title text-title-lg text-on-card">ยังไม่มีรายงาน</strong>
           ระบบนี้ใช้สำหรับเก็บหลักฐานการทำงานในรูปแบบไฟล์ PDF เพื่อให้หัวหน้าสายตรงยืนยัน อัปโหลดรายงานฉบับแรกของคุณเพื่อเริ่มต้น
         </EmptyState>
       )}
       {reports.data && reports.data.length > 0 && (
         <ul aria-label="รายงานของฉัน" className="flex flex-col gap-gutter-md">
-          {reports.data.map((r) => <ReportCard key={r.reportId} row={r} onNewVersion={() => setDialog({ kind: "version", row: r })} onWithdraw={() => { setWithdrawError(null); setDialog({ kind: "withdraw", row: r }); }} />)}
+          {reports.data.map((r) => (
+            <ReportCard
+              key={r.reportId}
+              row={r}
+              actions={<>
+                <button type="button" className={btn} onClick={() => setDialog({ kind: "version", row: r })}>ส่งเวอร์ชันใหม่</button>
+                {r.latest.status === "pending" && <button type="button" className={btn} onClick={() => { setWithdrawError(null); setDialog({ kind: "withdraw", row: r }); }}>ถอน</button>}
+              </>}
+            />
+          ))}
         </ul>
       )}
 
@@ -83,40 +87,5 @@ export default function MyWorkPage() {
       )}
       {toast && <Toast message={toast} onDone={() => setToast(null)} />}
     </main>
-  );
-}
-
-function ReportCard({ row, onNewVersion, onWithdraw }: { row: ReportRow; onNewVersion: () => void; onWithdraw: () => void }) {
-  const v = row.latest;
-  const [open, setOpen] = useState<"pdf" | "history" | null>(null);
-  const toggle = (k: "pdf" | "history") => setOpen(open === k ? null : k);
-  return (
-    <li data-testid="report" className="flex flex-col gap-gutter-md rounded-lg border border-border bg-card p-gutter-md">
-      <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
-        <div className="min-w-0">
-          <h2 className="break-words font-title text-title-md text-on-card">{v.fileName}</h2>
-          <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-            v{v.versionNo} · อัปโหลด {formatThaiDate(v.uploadedAt)}
-            {v.status === "confirmed" && v.reviewedAt && ` · ยืนยันโดย ${v.reviewerName} (${formatThaiDate(v.reviewedAt)})`}
-            {v.status !== "confirmed" && row.latestConfirmed && ` · เวอร์ชันที่ยืนยันล่าสุดคือ v${row.latestConfirmed.versionNo}`}
-          </p>
-        </div>
-        <StatusBadge status={v.status} />
-      </div>
-      {v.status === "rejected" && v.reviewComment && (
-        <div className="rounded-md border border-border bg-surface-container-low p-gutter-md">
-          <p className="font-label text-label-md text-on-surface-variant">ข้อเสนอแนะจาก {v.reviewerName}{v.reviewedAt && ` · ${formatThaiDate(v.reviewedAt)}`}</p>
-          <p className="font-body text-body-md text-on-card">{v.reviewComment}</p>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-gutter-sm">
-        <button type="button" className={btn} aria-expanded={open === "pdf"} onClick={() => toggle("pdf")}>เปิดอ่าน PDF</button>
-        <button type="button" className={btn} onClick={onNewVersion}>ส่งเวอร์ชันใหม่</button>
-        {v.status === "pending" && <button type="button" className={btn} onClick={onWithdraw}>ถอน</button>}
-        <button type="button" className={btn} aria-expanded={open === "history"} onClick={() => toggle("history")}>ประวัติเวอร์ชัน</button>
-      </div>
-      {open === "pdf" && <PdfViewer versionId={v.id} title={`ไฟล์ ${v.fileName}`} />}
-      {open === "history" && <VersionHistory reportId={row.reportId} />}
-    </li>
   );
 }

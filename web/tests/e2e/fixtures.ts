@@ -37,3 +37,9 @@ export async function apiAs(pw: PlaywrightWorkerArgs["playwright"], who: Who, pa
 
 const PDF = Buffer.from("%PDF-1.4\n%%EOF\n");
 export const pdf = (name: string) => ({ file: { name, mimeType: "application/pdf", buffer: PDF } });
+
+/** Log in and wait until the landing page is up, so a following page.goto() cannot cut the login request short. */
+export async function signIn(page: Page, who: Who) {
+  await loginAs(page, who);
+  await page.waitForURL(/\/my-work$/);
+}
