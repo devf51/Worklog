@@ -1,0 +1,44 @@
+"use client";
+import { useApi } from "@/lib/use-api";
+import { formatThaiDate } from "@/lib/thai-date";
+import type { Version } from "@/lib/types";
+import { StatusBadge } from "@/components/status-badge";
+
+/**
+ * Every version of a report the viewer may read, newest first (the backend already hides what a role may not see:
+ * HR gets confirmed versions only). `onSelect` lets a page show one inline; the file link always opens a new tab.
+ */
+export function VersionHistory({ reportId, selectedId, onSelect }: { reportId: string; selectedId?: string; onSelect?: (v: Version) => void }) {
+  const { data, loading, error, reload } = useApi<Version[]>(`/api/reports/${reportId}/versions`);
+
+  if (error) return <p role="alert" className="font-body text-body-md text-on-card">โหลดประวัติเวอร์ชันไม่ได้ <button type="button" onClick={reload} className="underline">ลองใหม่</button></p>;
+  if (loading || !data) return <p aria-busy="true" className="font-body text-body-md text-on-surface-variant">กำลังโหลด…</p>;
+  const versions = [...data].sort((a, b) => b.versionNo - a.versionNo);
+  return (
+    <ol aria-label="ประวัติเวอร์ชันทั้งหมด (ใหม่ไปเก่า)" className="flex flex-col gap-gutter-sm">
+      {versions.map((v) => (
+        <li key={v.id} className={`flex flex-col gap-gutter-xs rounded-default border p-gutter-md ${v.id === selectedId ? "border-primary bg-card" : "border-border bg-muted"}`}>
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <span className="font-mono text-mono-md tabular-nums text-on-card">v{v.versionNo}</span>
+            <StatusBadge status={v.status} />
+          </div>
+          <p className="font-mono text-mono-sm tabular-nums text-on-muted">
+            อัปโหลด {formatThaiDate(v.uploadedAt)}
+            {v.reviewedAt && ` · ${v.status === "confirmed" ? "ยืนยัน" : "ตรวจ"} ${formatThaiDate(v.reviewedAt)}${v.reviewerName ? ` · ผู้ตรวจ: ${v.reviewerName}` : ""}`}
+          </p>
+          {v.reviewComment && <p className="font-body text-body-md text-on-card">ข้อเสนอแนะ: {v.reviewComment}</p>}
+          <div className="flex flex-wrap gap-gutter-md">
+            <a href={`/api/versions/${v.id}/file?inline=1`} target="_blank" rel="noopener noreferrer" className="font-label text-label-md text-on-card underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              เปิดอ่านไฟล์ v{v.versionNo}
+            </a>
+            {onSelect && (
+              <button type="button" aria-pressed={v.id === selectedId} onClick={() => onSelect(v)} className="font-label text-label-md text-on-card underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                ดู v{v.versionNo} ในหน้านี้
+              </button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}

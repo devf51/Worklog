@@ -1,0 +1,45 @@
+# ระบบประเมินพนักงานด้วยหลักฐานงาน
+
+พนักงานอัปโหลดรายงาน PDF เป็นหลักฐานงาน หัวหน้าสายตรงยืนยันหรือปฏิเสธพร้อมข้อเสนอแนะ HR อ่านเฉพาะรายการที่ยืนยันแล้วเพื่อพิจารณาเงินเดือนและตำแหน่ง **ไม่มีคะแนน ไม่มีอันดับ ไม่มีการค้นหาเนื้อหา PDF**
+
+- `backend/` Rust (axum, sqlx) · API ทั้งหมด สิทธิ์ และฐานข้อมูล
+- `web/` Next.js (TypeScript, Tailwind 4) · หน้าจอทั้งหมด เรียกหลังบ้านผ่าน `/api/*`
+- PostgreSQL 18 · เก็บทุกอย่างรวมไฟล์ PDF
+
+## ติดตั้งและรัน
+
+ต้องมี Rust, Node 24 และ PostgreSQL 18
+
+```bash
+# 1) ฐานข้อมูล (ตัวอย่าง cluster ในโปรเจกต์ พอร์ต 5433)
+/usr/lib/postgresql/18/bin/initdb -D .pgdata -U worklog --auth=trust
+/usr/lib/postgresql/18/bin/pg_ctl -D .pgdata -o "-p 5433 -k /tmp -c listen_addresses=127.0.0.1" -l .pgdata/server.log start
+createdb -h 127.0.0.1 -p 5433 -U worklog worklog
+createdb -h 127.0.0.1 -p 5433 -U worklog worklog_e2e
+
+# 2) หลังบ้าน (migration ทำเองตอนเริ่ม)
+cd backend
+export DATABASE_URL=postgres://worklog@127.0.0.1:5433/worklog
+export APP_ORIGIN=http://localhost:3000 BIND_ADDR=127.0.0.1:8080 COOKIE_SECURE=false
+cargo run --bin create_hr -- --email hr@example.com --name "ชื่อ HR"   # พิมพ์รหัสชั่วคราวครั้งเดียว
+cargo run
+
+# 3) หน้าบ้าน (อีกเทอร์มินัล)
+cd web && npm install && npm run dev      # http://localhost:3000
+```
+
+ล็อกอินด้วย HR ที่สร้าง ระบบบังคับเปลี่ยนรหัสผ่านก่อนใช้งาน แล้วเพิ่มพนักงานและกำหนดหัวหน้าที่หน้า "จัดการพนักงาน"
+ตั้ง `COOKIE_SECURE=true` เมื่อใช้ผ่าน HTTPS
+
+## เทสต์
+
+```bash
+cd backend && cargo test && cargo clippy -- -D warnings      # ต้องมี DATABASE_URL
+cd web && npm test                                           # unit
+cd web && npm run test:e2e                                   # E2E ใช้ฐาน worklog_e2e และ seed ใหม่ทุกไฟล์
+cd web && npm run build
+```
+
+## เอกสาร
+
+`docs/specs` (ความต้องการ) · `docs/design` (ออกแบบ, UX/UI spec, ต้นแบบหน้าจอ) · `docs/plans` · `docs/handoff` (โฟลเดอร์ `docs/` ไม่อยู่ใน git)

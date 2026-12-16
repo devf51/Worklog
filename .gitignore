@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+
+# Next.js
+web/.next/
+web/out/
+
+# Rust
+backend/target/
+
+# env และความลับ
+.env
+.env.*
+!.env.example
+
+# ไฟล์ PDF จริงของพนักงาน (fixtures ทดสอบต้องเป็นไฟล์ตัวอย่างที่ไม่มีข้อมูลจริง)
+storage/
+*.local.pdf
+
+# เทสต์และ log
+coverage/
+playwright-report/
+test-results/
+*.log
+
+# ระบบและเครื่องมือ
+.DS_Store
+.claude/settings.local.json
+
+.claude/
+CLAUDE.md
+docs/
+DESIGN.md
