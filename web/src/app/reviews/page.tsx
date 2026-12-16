@@ -5,6 +5,7 @@ import { daysSince, formatThaiDate } from "@/lib/thai-date";
 import { useApi } from "@/lib/use-api";
 import { EmptyState, ErrorState, LOAD_ERROR, Skeleton } from "@/components/states";
 import { ManagerOnly } from "@/components/guards";
+import { card } from "@/components/report-card";
 import { Toast } from "@/components/toast";
 
 export type PendingRow = { versionId: string; reportId: string; ownerId: string; ownerName: string; versionNo: number; fileName: string; uploadedAt: string; previousRejection: string | null };
@@ -22,10 +23,10 @@ export function takeFlash(): string | null {
 
 export default function ReviewsPage() {
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-page-margin">
+    <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg sm:px-gutter-lg">
       <div>
         <h1 className="font-headline text-headline-lg text-on-background">รอตรวจ</h1>
-        <p className="max-w-prose font-body text-body-md text-on-surface-variant">รายการหลักฐานของลูกทีมที่รอการยืนยัน เรียงตามลำดับที่ส่งเข้ามาก่อน (เก่าสุดก่อน) กดที่รายการเพื่อเปิดตรวจ</p>
+        <p className="font-body text-body-md text-on-surface-variant">รายการหลักฐานของลูกทีมที่รอการยืนยัน เรียงตามลำดับที่ส่งเข้ามาก่อน (เก่าสุดก่อน) กดที่รายการเพื่อเปิดตรวจ</p>
       </div>
       <ManagerOnly><Queue /></ManagerOnly>
     </main>
@@ -48,7 +49,7 @@ function Queue() {
       {q.error && <ErrorState message={LOAD_ERROR} onRetry={q.reload} />}
       {q.data && q.data.length === 0 && (
         <EmptyState>
-          <strong className="block font-title text-title-lg text-on-card">ไม่มีรายการค้าง</strong>
+          <strong className="block font-headline text-headline-sm text-on-card">ไม่มีรายการค้าง</strong>
           ขณะนี้ไม่มีหลักฐานของลูกทีมที่รอการยืนยัน
         </EmptyState>
       )}
@@ -59,18 +60,21 @@ function Queue() {
               <Link
                 href={`/reviews/${r.versionId}?report=${r.reportId}`}
                 data-testid="pending-row"
-                className="flex flex-col gap-gutter-sm rounded-lg border border-border bg-card p-gutter-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={`${card} flex flex-col gap-gutter-sm p-gutter-lg transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
               >
                 <div className="flex flex-wrap items-center gap-gutter-sm">
-                  <span className="font-title text-title-md text-on-card">{r.ownerName}</span>
-                  {r.versionNo > 1 && r.previousRejection && <span className="rounded-full border border-border bg-secondary px-gutter-sm py-gutter-xs font-label text-label-sm text-on-secondary">ฉบับแก้</span>}
-                  <span className="ml-auto font-label text-label-md tabular-nums text-on-surface-variant">รอมา {daysSince(r.uploadedAt)} วัน</span>
+                  <span className="font-headline text-headline-sm text-on-card">{r.ownerName}</span>
+                  {r.versionNo > 1 && r.previousRejection && <span className="rounded-full bg-status-pending px-gutter-sm py-gutter-xs font-label text-label-sm text-on-status-pending">ฉบับแก้</span>}
+                  <span className="ml-auto inline-flex items-center gap-gutter-sm">
+                    <span className="rounded-default border border-border bg-muted px-gutter-sm py-gutter-xs font-label text-label-md tabular-nums text-on-card">รอมา {daysSince(r.uploadedAt)} วัน</span>
+                    <span className="material-symbols-outlined text-[20px]! text-on-surface-variant" aria-hidden="true">chevron_right</span>
+                  </span>
                 </div>
                 <p className="break-words font-body text-body-md text-on-card">{r.fileName}</p>
-                <p className="font-body text-body-sm tabular-nums text-on-surface-variant">v{r.versionNo} · ส่งเมื่อ {formatThaiDate(r.uploadedAt)}</p>
+                <p className="font-mono text-mono-md tabular-nums text-on-surface-variant">v{r.versionNo} · ส่งเมื่อ {formatThaiDate(r.uploadedAt)}</p>
                 {r.versionNo > 1 && r.previousRejection && (
-                  <p className="rounded-md border border-border bg-surface-container-low p-gutter-sm font-body text-body-sm text-on-card">
-                    <span className="block font-label text-label-md text-on-surface-variant">ข้อเสนอแนะเดิมของคุณ (ใน v{r.versionNo - 1}):</span>
+                  <p className="rounded-default border border-border bg-muted p-gutter-md font-body text-body-md text-on-card">
+                    <span className="block font-label text-label-sm text-on-muted">ข้อเสนอแนะเดิมของคุณ (ใน v{r.versionNo - 1}):</span>
                     {r.previousRejection}
                   </p>
                 )}

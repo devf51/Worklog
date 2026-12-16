@@ -15,26 +15,24 @@ export function VersionHistory({ reportId, selectedId, onSelect }: { reportId: s
   if (loading || !data) return <p aria-busy="true" className="font-body text-body-md text-on-surface-variant">กำลังโหลด…</p>;
   const versions = [...data].sort((a, b) => b.versionNo - a.versionNo);
   return (
-    <ol aria-label="ประวัติเวอร์ชันทั้งหมด (ใหม่ไปเก่า)" className="flex flex-col divide-y divide-border">
+    <ol aria-label="ประวัติเวอร์ชันทั้งหมด (ใหม่ไปเก่า)" className="flex flex-col gap-gutter-sm">
       {versions.map((v) => (
-        <li key={v.id} className="flex flex-col gap-gutter-xs py-gutter-sm">
-          <div className="flex flex-wrap items-center gap-gutter-sm">
+        <li key={v.id} className={`flex flex-col gap-gutter-xs rounded-default border p-gutter-md ${v.id === selectedId ? "border-primary bg-card" : "border-border bg-muted"}`}>
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
             <span className="font-mono text-mono-md tabular-nums text-on-card">v{v.versionNo}</span>
             <StatusBadge status={v.status} />
-            <span className="font-body text-body-sm tabular-nums text-on-surface-variant">อัปโหลด {formatThaiDate(v.uploadedAt)}</span>
-            {v.reviewedAt && (
-              <span className="font-body text-body-sm tabular-nums text-on-surface-variant">
-                {v.status === "confirmed" ? "ยืนยัน" : "ตรวจ"} {formatThaiDate(v.reviewedAt)}{v.reviewerName ? ` · ผู้ตรวจ: ${v.reviewerName}` : ""}
-              </span>
-            )}
           </div>
-          {v.reviewComment && <p className="font-body text-body-sm text-on-surface-variant">ข้อเสนอแนะ: {v.reviewComment}</p>}
+          <p className="font-mono text-mono-sm tabular-nums text-on-muted">
+            อัปโหลด {formatThaiDate(v.uploadedAt)}
+            {v.reviewedAt && ` · ${v.status === "confirmed" ? "ยืนยัน" : "ตรวจ"} ${formatThaiDate(v.reviewedAt)}${v.reviewerName ? ` · ผู้ตรวจ: ${v.reviewerName}` : ""}`}
+          </p>
+          {v.reviewComment && <p className="font-body text-body-md text-on-card">ข้อเสนอแนะ: {v.reviewComment}</p>}
           <div className="flex flex-wrap gap-gutter-md">
             <a href={`/api/versions/${v.id}/file?inline=1`} target="_blank" rel="noopener noreferrer" className="font-label text-label-md text-on-card underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               เปิดอ่านไฟล์ v{v.versionNo}
             </a>
             {onSelect && (
-              <button type="button" aria-pressed={v.id === selectedId} onClick={() => onSelect(v)} className="rounded-default border border-border px-gutter-sm py-gutter-xs font-label text-label-md text-on-card hover:bg-muted aria-pressed:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" aria-pressed={v.id === selectedId} onClick={() => onSelect(v)} className="font-label text-label-md text-on-card underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 ดู v{v.versionNo} ในหน้านี้
               </button>
             )}

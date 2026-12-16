@@ -9,12 +9,14 @@ import { EmptyState, ErrorState, LOAD_ERROR, Skeleton } from "@/components/state
 import { Field, FormError, inputCls } from "@/components/form";
 import { HrOnly } from "@/components/guards";
 import { Modal } from "@/components/modal";
-import { btn, primaryBtn } from "@/components/report-card";
+import { btn, card, primaryBtn, secondaryBtn } from "@/components/report-card";
 import { Toast } from "@/components/toast";
 
+const btnLook = "border border-border bg-card text-on-card hover:bg-muted";
 const NO_MANAGER = "ยังไม่มีหัวหน้า รายงานที่ส่งจะไม่มีใครยืนยัน";
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-const th = "px-gutter-md py-gutter-sm text-left font-label text-label-md text-on-surface-variant";
+const th = "px-gutter-md py-gutter-md text-left font-label text-label-md text-on-card";
+const small = "inline-flex h-9 items-center justify-center rounded-default px-gutter-sm font-label text-label-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 type Dialog =
   | { kind: "add" }
@@ -26,11 +28,7 @@ type Dialog =
 
 export default function UsersPage() {
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-page-margin">
-      <div>
-        <h1 className="font-headline text-headline-lg text-on-background">จัดการพนักงาน</h1>
-        <p className="font-body text-body-md text-on-surface-variant">เพิ่ม แก้ไข รีเซ็ตรหัสผ่าน และเปิดหรือปิดบัญชีพนักงาน (เรียงตามชื่อ)</p>
-      </div>
+    <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg sm:px-gutter-lg">
       <HrOnly><Suspense fallback={<Skeleton rows={4} />}><Users /></Suspense></HrOnly>
     </main>
   );
@@ -54,27 +52,31 @@ function Users() {
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-gutter-md">
-        <div className="flex flex-wrap items-end gap-gutter-md">
-          <Field label="แผนก">
-            <select value={dept} onChange={(e) => setDept(e.target.value)} className={`${inputCls} md:w-56`}>
-              <option value="">ทุกแผนก</option>
-              {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </Field>
-          <label className="flex items-center gap-gutter-sm py-gutter-sm font-label text-label-lg text-on-card">
-            <input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} className="h-4 w-4" />
-            รวมคนที่ปิดบัญชี
-          </label>
+      <div className="flex flex-wrap items-start justify-between gap-gutter-md">
+        <div>
+          <h1 className="font-headline text-headline-lg text-on-background">จัดการพนักงาน</h1>
+          <p className="font-body text-body-md text-on-surface-variant">เพิ่ม แก้ไข รีเซ็ตรหัสผ่าน และเปิดหรือปิดบัญชีพนักงาน (เรียงตามชื่อ)</p>
         </div>
         <button type="button" className={primaryBtn} onClick={() => setDialog({ kind: "add" })}>
-          <span className="material-symbols-outlined text-title-md" aria-hidden="true">person_add</span>เพิ่มพนักงาน
+          <span className="material-symbols-outlined text-[18px]!" aria-hidden="true">person_add</span>เพิ่มพนักงาน
         </button>
+      </div>
+      <div className={`${card} flex flex-wrap items-end justify-between gap-gutter-md p-gutter-lg`}>
+        <Field label="แผนก">
+          <select value={dept} onChange={(e) => setDept(e.target.value)} className={`${inputCls} md:w-72`}>
+            <option value="">ทุกแผนก</option>
+            {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </Field>
+        <label className="flex items-center gap-gutter-sm py-gutter-sm font-body text-body-sm text-on-card">
+          <input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} className="h-4 w-4" />
+          รวมคนที่ปิดบัญชี
+        </label>
       </div>
 
       {orphans && (
         <div role="alert" className="flex flex-col gap-gutter-sm rounded-md border border-status-warning-border bg-status-warning p-gutter-md text-on-status-warning">
-          <p className="font-title text-title-md"><span className="material-symbols-outlined align-middle text-title-lg" aria-hidden="true">warning</span> ลูกทีม {orphans.count} คนไม่มีคนยืนยันรายงาน</p>
+          <p className="font-title text-title-md"><span className="material-symbols-outlined align-middle text-[20px]!" aria-hidden="true">warning</span> ลูกทีม {orphans.count} คนไม่มีคนยืนยันรายงาน</p>
           <p className="font-body text-body-md">เนื่องจากหัวหน้า {orphans.manager.name} ถูกปิดบัญชี กรุณากำหนดหัวหน้าใหม่ให้ลูกทีม</p>
           <button type="button" className={`${btn} self-start`} onClick={() => setDialog({ kind: "reassign", user: orphans.manager })}>ดูรายชื่อลูกทีมและกำหนดหัวหน้าใหม่</button>
         </div>
@@ -86,28 +88,35 @@ function Users() {
         <EmptyState><strong className="block font-title text-title-lg text-on-card">ไม่พบพนักงานตามเงื่อนไข</strong>ลองเลือกแผนกอื่นหรือเปิดแสดงบัญชีที่ปิดอยู่</EmptyState>
       )}
       {list.data && list.data.length > 0 && (
-        <div role="table" aria-label="รายชื่อพนักงานทั้งหมด" className="block overflow-hidden rounded-lg border border-border bg-card md:table md:w-full md:border-collapse">
+        <div role="table" aria-label="รายชื่อพนักงานทั้งหมด" className={`${card} block overflow-hidden md:table md:w-full md:border-collapse`}>
           <div role="rowgroup" className="hidden md:table-header-group">
-            <div role="row" className="md:table-row">
+            <div role="row" className="bg-muted md:table-row">
               {["ชื่อ (เรียงตามชื่อ)", "อีเมล", "บทบาท", "แผนก", "หัวหน้า", "สถานะ", "จัดการ"].map((h) => <div key={h} role="columnheader" className={`${th} md:table-cell`}>{h}</div>)}
             </div>
           </div>
           <div role="rowgroup" className="block md:table-row-group">
             {list.data.map((u) => (
               <div key={u.id} role="row" className="flex flex-col gap-gutter-xs border-t border-border p-gutter-md md:table-row md:p-0">
-                <Cell className="font-title text-title-md">{u.name}{me.data?.id === u.id && " (คุณ)"}</Cell>
-                <Cell label="อีเมล">{u.email}</Cell>
+                <Cell className="font-headline text-title-md">{u.name}{me.data?.id === u.id && " (คุณ)"}</Cell>
+                <Cell label="อีเมล"><span className="font-mono text-mono-sm">{u.email}</span></Cell>
                 <Cell label="บทบาท">{u.role === "hr" ? "HR" : "พนักงาน"}</Cell>
                 <Cell label="แผนก">{u.departmentName ?? "-"}</Cell>
                 <Cell label="หัวหน้า">
-                  {u.managerName ?? (u.role === "employee" && u.active ? <span className="inline-flex items-center gap-gutter-xs"><span className="material-symbols-outlined text-title-md" aria-hidden="true">warning</span>ยังไม่มีหัวหน้า</span> : "-")}
+                  {u.managerName ?? (u.role === "employee" && u.active ? <span className="inline-flex items-center gap-gutter-xs"><span className="material-symbols-outlined text-[18px]!" aria-hidden="true">warning</span>ยังไม่มีหัวหน้า</span> : "-")}
                 </Cell>
-                <Cell label="สถานะ">{u.active ? "ใช้งาน" : "ปิดบัญชี"}</Cell>
+                <Cell label="สถานะ"><span className={`rounded-sm px-gutter-sm py-gutter-xs font-label text-label-sm ${u.active ? "bg-status-verified text-on-status-verified" : "bg-status-withdrawn text-on-status-withdrawn"}`}>{u.active ? "ใช้งาน" : "ปิดบัญชี"}</span></Cell>
                 <Cell>
                   <div className="flex flex-wrap gap-gutter-xs">
-                    <button type="button" aria-label={`แก้ไข ${u.name}`} className={btn} onClick={() => setDialog({ kind: "edit", user: u })}>แก้ไข</button>
-                    {u.active && <button type="button" aria-label={`รีเซ็ตรหัสผ่าน ${u.name}`} className={btn} onClick={() => setDialog({ kind: "reset", user: u })}>รีเซ็ตรหัสผ่าน</button>}
-                    <button type="button" aria-label={`${u.active ? "ปิดบัญชี" : "เปิดบัญชี"} ${u.name}`} className={btn} onClick={() => setDialog({ kind: u.active ? "deactivate" : "activate", user: u })}>{u.active ? "ปิดบัญชี" : "เปิดบัญชี"}</button>
+                    <button type="button" aria-label={`แก้ไข ${u.name}`} className={`${small} ${btnLook}`} onClick={() => setDialog({ kind: "edit", user: u })}>แก้ไข</button>
+                    {u.active && <button type="button" aria-label={`รีเซ็ตรหัสผ่าน ${u.name}`} className={`${small} ${btnLook}`} onClick={() => setDialog({ kind: "reset", user: u })}>รีเซ็ตรหัสผ่าน</button>}
+                    <button
+                      type="button"
+                      aria-label={`${u.active ? "ปิดบัญชี" : "เปิดบัญชี"} ${u.name}`}
+                      disabled={u.id === me.data?.id}
+                      title={u.id === me.data?.id ? "ปิดบัญชีตัวเองไม่ได้" : undefined}
+                      className={`${small} ${u.active ? "bg-destructive text-on-destructive hover:opacity-90" : btnLook}`}
+                      onClick={() => setDialog({ kind: u.active ? "deactivate" : "activate", user: u })}
+                    >{u.active ? "ปิดบัญชี" : "เปิดบัญชี"}</button>
                   </div>
                 </Cell>
               </div>
@@ -153,7 +162,7 @@ function Users() {
 
 function Cell({ label, className = "", children }: { label?: string; className?: string; children: React.ReactNode }) {
   return (
-    <div role="cell" className={`font-body text-body-md text-on-card md:table-cell md:border-t md:border-border md:px-gutter-md md:py-gutter-sm ${className}`}>
+    <div role="cell" className={`font-body text-body-md text-on-card md:table-cell md:border-t md:border-border md:px-gutter-md md:py-gutter-md ${className}`}>
       {label && <span className="font-label text-label-sm text-on-surface-variant md:hidden">{label}: </span>}
       {children}
     </div>
@@ -219,11 +228,11 @@ function UserForm({ user, managers, depts, onClose, onSaved }: { user: UserRow |
             {managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </Field>
-        {user && <p className="flex gap-gutter-sm font-body text-body-sm text-on-surface-variant"><span className="material-symbols-outlined text-title-md" aria-hidden="true">info</span>การเปลี่ยนหัวหน้าจะมีผลต่อผู้มีสิทธิ์เห็นและยืนยันรายงานของพนักงานคนนี้ทันที</p>}
-        {role === "employee" && !managerId && <p className="flex gap-gutter-sm font-body text-body-sm text-on-card"><span className="material-symbols-outlined text-title-md" aria-hidden="true">warning</span>{NO_MANAGER}</p>}
+        {user && <p className="flex gap-gutter-sm font-body text-body-sm text-on-surface-variant"><span className="material-symbols-outlined text-[18px]!" aria-hidden="true">info</span>การเปลี่ยนหัวหน้าจะมีผลต่อผู้มีสิทธิ์เห็นและยืนยันรายงานของพนักงานคนนี้ทันที</p>}
+        {role === "employee" && !managerId && <p className="flex gap-gutter-sm font-body text-body-sm text-on-card"><span className="material-symbols-outlined text-[18px]!" aria-hidden="true">warning</span>{NO_MANAGER}</p>}
         {error && <FormError>{error}</FormError>}
         <div className="flex justify-end gap-gutter-sm border-t border-border pt-gutter-md">
-          <button type="button" className={btn} onClick={onClose}>ยกเลิก</button>
+          <button type="button" className={secondaryBtn} onClick={onClose}>ยกเลิก</button>
           <button type="submit" disabled={busy} className={primaryBtn}>{user ? "บันทึกการแก้ไข" : "สร้างบัญชี"}</button>
         </div>
       </form>
@@ -260,7 +269,7 @@ function Confirm({ dialog, onClose, onDone }: { dialog: { kind: "reset" | "deact
     <Modal title={TEXT[0]} description={TEXT[1]} onClose={onClose}>
       {error && <div className="mb-gutter-md"><FormError>{error}</FormError></div>}
       <div className="flex justify-end gap-gutter-sm border-t border-border pt-gutter-md">
-        <button type="button" className={btn} onClick={onClose}>ยกเลิก</button>
+        <button type="button" className={secondaryBtn} onClick={onClose}>ยกเลิก</button>
         <button type="button" disabled={busy} className={primaryBtn} onClick={go}>ยืนยัน</button>
       </div>
     </Modal>
@@ -335,7 +344,7 @@ function Reassign({ manager, managers, onClose, onDone }: { manager: UserRow; ma
         ))}
         {error && <FormError>{error}</FormError>}
         <div className="flex justify-end gap-gutter-sm border-t border-border pt-gutter-md">
-          <button type="button" className={btn} onClick={onClose}>ยกเลิก</button>
+          <button type="button" className={secondaryBtn} onClick={onClose}>ยกเลิก</button>
           <button type="button" disabled={busy || subs.loading} className={primaryBtn} onClick={save}>บันทึกหัวหน้าใหม่</button>
         </div>
       </div>

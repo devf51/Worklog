@@ -19,9 +19,9 @@ export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {
       onClick={toggle}
       aria-pressed={dark}
       aria-label="สลับโหมดสว่างหรือโหมดมืด"
-      className="inline-flex h-10 items-center justify-center gap-gutter-xs rounded-default border border-border bg-background px-gutter-sm font-label text-label-md text-on-card transition-colors duration-state-change ease-state-change hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex h-10 min-w-10 items-center justify-center gap-gutter-xs rounded-default border border-border bg-background px-gutter-sm font-label text-label-md text-on-card transition-colors duration-state-change ease-state-change hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="material-symbols-outlined text-title-md" aria-hidden="true">{dark ? "light_mode" : "dark_mode"}</span>
+      <span className="material-symbols-outlined text-[18px]!" aria-hidden="true">{dark ? "light_mode" : "dark_mode"}</span>
       {withLabel && <span>{dark ? "โหมดสว่าง" : "โหมดมืด"}</span>}
     </button>
   );

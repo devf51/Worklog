@@ -82,15 +82,19 @@ test("portfolio shows only confirmed work, the chase bar, and the PDF inline", a
   await page.goto("/hr/people");
   await page.getByRole("link", { name: "พนักงาน อีทูอี" }).click();
   await expect(page.getByRole("heading", { name: "พนักงาน อีทูอี" })).toBeVisible();
-  await expect(page.getByText("ค้างรอยืนยัน 1 รายการ (นานสุด 0 วัน) · ถูกปฏิเสธยังไม่ส่งใหม่ 1 รายการ (นานสุด 0 วัน)")).toBeVisible();
+  await expect(page.getByTestId("chase-pending")).toContainText("1 รายการ (นานสุด 0 วัน)");
+  await expect(page.getByTestId("chase-rejected")).toContainText("1 รายการ (นานสุด 0 วัน)");
+  await expect(page.getByTestId("chase-pending")).toContainText("ค้างรอยืนยัน");
+  await expect(page.getByTestId("chase-rejected")).toContainText("ถูกปฏิเสธ ยังไม่ส่งใหม่");
   const cards = page.getByTestId("report");
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText("ok.pdf");
   await expect(page.getByText("rej.pdf")).toHaveCount(0);
   await expect(page.getByText("ขอเอกสารแนบเพิ่มเติม")).toHaveCount(0); // rejection feedback stays private
   await expect(page.getByRole("button", { name: /^ยืนยัน$|^ปฏิเสธ$/ })).toHaveCount(0); // HR cannot decide
-  await cards.first().getByRole("button", { name: "เปิดอ่าน PDF" }).click();
+  // the first confirmed report is already open on the right, no click needed
   await expect(page.locator("iframe")).toHaveAttribute("src", /\/api\/versions\/[0-9a-f-]+\/file\?inline=1/);
+  await expect(page.getByRole("link", { name: "เปิดในแท็บใหม่ / ดาวน์โหลด" }).first()).toHaveAttribute("target", "_blank");
 });
 
 test("users list warns about a person without a manager", async ({ page }) => {
@@ -184,10 +188,7 @@ test("HR cannot deactivate or demote themselves", async ({ page }) => {
   await signIn(page, "hr");
   await page.goto("/hr/users");
   const me = tr(page, "ฮาร์ อีทูอี");
-  await me.getByRole("button", { name: "ปิดบัญชี" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "ยืนยัน", exact: true }).click();
-  await expect(page.getByText("ปิดบัญชีตัวเองไม่ได้")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "ยกเลิก" }).click().catch(() => {});
+  await expect(me.getByRole("button", { name: "ปิดบัญชี" })).toBeDisabled(); // as in the mockup; the backend refuses it too (SELF_DEACTIVATE)
   await me.getByRole("button", { name: "แก้ไข" }).click();
   await page.getByRole("dialog").getByLabel(/บทบาท/).selectOption("employee");
   await page.getByRole("dialog").getByRole("button", { name: "บันทึกการแก้ไข" }).click();

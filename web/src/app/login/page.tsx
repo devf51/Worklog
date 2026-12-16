@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { safeNext } from "@/lib/safe-next";
 
-const field = "w-full rounded-default border border-input bg-card px-gutter-md py-gutter-sm font-body text-body-lg text-on-card placeholder:text-on-surface-variant focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring";
+const field = "w-full rounded-default border border-border bg-background px-gutter-md py-gutter-sm font-body text-body-lg text-on-card placeholder:text-on-surface-variant focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring";
 
 export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
@@ -39,29 +39,27 @@ export default function LoginPage() {
     <div className="flex min-h-screen flex-col items-center justify-center px-gutter-md py-gutter-xl">
       <main className="flex w-full max-w-md flex-col gap-gutter-lg">
         <div className="flex flex-col items-center gap-gutter-sm text-center">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-lg border border-border bg-card">
-            <span className="material-symbols-outlined text-headline-lg text-accent" aria-hidden="true">folder_check</span>
-          </div>
           <h1 className="font-headline text-headline-lg text-balance text-on-background">ระบบประเมินพนักงานด้วยหลักฐานงาน</h1>
-          <p className="font-body text-body-md text-on-surface-variant">ลงชื่อเข้าใช้ด้วยบัญชีอีเมลขององค์กร</p>
+          <p className="font-body text-body-md text-on-surface-variant">เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ได้รับจากฝ่ายบุคคล</p>
         </div>
 
-        <section className="rounded-lg border border-border bg-card p-gutter-lg text-on-card md:p-gutter-xl">
+        <section className="rounded-lg border border-border bg-card p-gutter-lg text-on-card shadow-sm md:p-gutter-xl">
+          <h2 className="mb-gutter-md font-headline text-headline-md text-on-card">เข้าสู่ระบบ</h2>
           <form onSubmit={submit} noValidate className="flex flex-col gap-gutter-md">
             {error && (
               <div role="alert" className="flex items-center gap-gutter-sm rounded-md border border-status-rejected-border bg-status-rejected p-gutter-md text-on-status-rejected">
-                <span className="material-symbols-outlined shrink-0 text-title-lg" aria-hidden="true">error</span>
+                <span className="material-symbols-outlined shrink-0 text-[20px]!" aria-hidden="true">error</span>
                 <span className="font-body text-body-md">{error}</span>
               </div>
             )}
             <div className="flex flex-col gap-gutter-xs">
-              <label htmlFor="login-email" className="font-label text-label-lg text-on-card">อีเมล</label>
+              <label htmlFor="login-email" className="font-label text-label-md text-on-card">อีเมล</label>
               <input id="login-email" name="email" type="email" autoComplete="email" required placeholder="name@company.co.th" className={field} />
             </div>
             <div className="flex flex-col gap-gutter-xs">
-              <label htmlFor="login-password" className="font-label text-label-lg text-on-card">รหัสผ่าน</label>
+              <label htmlFor="login-password" className="font-label text-label-md text-on-card">รหัสผ่าน</label>
               <div className="relative flex items-center">
-                <input id="login-password" name="password" type={show ? "text" : "password"} autoComplete="current-password" required className={`${field} pr-12`} />
+                <input id="login-password" name="password" type={show ? "text" : "password"} autoComplete="current-password" required placeholder="กรอกรหัสผ่าน" className={`${field} pr-12`} />
                 <button
                   type="button"
                   onClick={() => setShow((s) => !s)}
@@ -69,7 +67,7 @@ export default function LoginPage() {
                   aria-pressed={show}
                   className="absolute right-gutter-xs inline-flex h-9 w-9 items-center justify-center rounded-default text-on-surface-variant hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className="material-symbols-outlined text-title-lg" aria-hidden="true">{show ? "visibility_off" : "visibility"}</span>
+                  <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">{show ? "visibility_off" : "visibility"}</span>
                 </button>
               </div>
             </div>

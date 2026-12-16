@@ -45,7 +45,7 @@ export function UploadDialog({ reportId, fileName, hasPending, onClose, onDone }
       <div className="mb-gutter-lg flex flex-col gap-gutter-md">
         {hasPending && (
           <div className="flex items-center gap-gutter-sm rounded-md border border-status-warning-border bg-status-warning p-gutter-md text-on-status-warning">
-            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">warning</span>
+            <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">warning</span>
             <span className="font-body text-body-md">เวอร์ชันที่รออยู่จะถูกถอนอัตโนมัติเมื่อส่งเวอร์ชันใหม่</span>
           </div>
         )}
@@ -55,13 +55,13 @@ export function UploadDialog({ reportId, fileName, hasPending, onClose, onDone }
           onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); }}
           className={`flex cursor-pointer flex-col items-center gap-gutter-sm rounded-lg border-2 border-dashed border-border p-gutter-xl text-center hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${drag ? "bg-muted" : "bg-surface-container-low"}`}
         >
-          <span className="material-symbols-outlined text-headline-lg text-on-surface-variant" aria-hidden="true">upload_file</span>
+          <span className="material-symbols-outlined text-[28px]! text-on-surface-variant" aria-hidden="true">upload_file</span>
           <span className="font-label text-label-lg text-on-card">เลือกไฟล์ PDF หรือลากไฟล์มาวางที่นี่</span>
           <input ref={input} type="file" accept=".pdf,application/pdf" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
         </label>
         {file && (
           <div className="flex items-center gap-gutter-sm rounded-md border border-border bg-surface-container-low p-gutter-md">
-            <span className="material-symbols-outlined text-title-lg text-on-surface-variant" aria-hidden="true">picture_as_pdf</span>
+            <span className="material-symbols-outlined text-[20px]! text-on-surface-variant" aria-hidden="true">picture_as_pdf</span>
             <div className="min-w-0">
               <p className="truncate font-label text-label-lg text-on-card">{file.name}</p>
               <p className="font-mono text-mono-sm tabular-nums text-on-surface-variant">{size(file.size)}</p>
@@ -70,14 +70,14 @@ export function UploadDialog({ reportId, fileName, hasPending, onClose, onDone }
         )}
         {error && (
           <div role="alert" className="flex items-center gap-gutter-sm rounded-md border border-status-rejected-border bg-status-rejected p-gutter-md text-on-status-rejected">
-            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">error</span>
+            <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">error</span>
             <span className="font-body text-body-md">{error}</span>
           </div>
         )}
       </div>
       <footer className="flex items-center justify-end gap-gutter-sm border-t border-border pt-gutter-md">
-        <button type="button" onClick={onClose} className={`rounded-default px-gutter-md py-gutter-sm font-label text-label-lg text-on-card hover:bg-muted ${ring}`}>ยกเลิก</button>
-        <button type="button" disabled={!file || busy} onClick={submit} className={`rounded-default bg-primary px-gutter-md py-gutter-sm font-label text-label-lg text-on-primary hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${ring}`}>
+        <button type="button" onClick={onClose} className={`inline-flex h-10 items-center rounded-default bg-secondary px-gutter-md font-label text-label-lg text-on-secondary hover:bg-accent ${ring}`}>ยกเลิก</button>
+        <button type="button" disabled={!file || busy} onClick={submit} className={`inline-flex h-10 items-center rounded-default bg-primary px-gutter-md font-label text-label-lg text-on-primary hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${ring}`}>
           {busy ? "กำลังอัปโหลด…" : "ส่งรายงาน"}
         </button>
       </footer>

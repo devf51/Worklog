@@ -9,7 +9,7 @@ export function Toast({ message, onDone }: { message: string; onDone?: () => voi
   }, [message, onDone]);
   return (
     <div role="status" className="fixed bottom-gutter-lg right-gutter-lg left-gutter-md sm:left-auto z-50 inline-flex items-center gap-gutter-sm rounded-md bg-primary text-on-primary px-gutter-md py-gutter-sm shadow-lg">
-      <span className="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+      <span className="material-symbols-outlined text-[18px]!" aria-hidden="true">check_circle</span>
       <span className="font-label text-label-lg">{message}</span>
     </div>
   );

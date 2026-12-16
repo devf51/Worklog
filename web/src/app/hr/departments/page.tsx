@@ -9,14 +9,14 @@ import { EmptyState, ErrorState, LOAD_ERROR, Skeleton } from "@/components/state
 import { Field, FormError, inputCls } from "@/components/form";
 import { HrOnly } from "@/components/guards";
 import { Modal } from "@/components/modal";
-import { btn, primaryBtn } from "@/components/report-card";
+import { btn, card, dangerBtn, primaryBtn, secondaryBtn } from "@/components/report-card";
 
 type Dialog = { kind: "rename" | "delete"; dept: Department } | null;
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export default function DepartmentsPage() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-page-margin">
+    <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg sm:px-gutter-lg">
       <div>
         <h1 className="font-headline text-headline-lg text-on-background">จัดการแผนก</h1>
         <p className="font-body text-body-md text-on-surface-variant">แผนกเป็นป้ายจัดกลุ่มและตัวกรองเท่านั้น ไม่มีผลต่อสิทธิ์</p>
@@ -57,10 +57,10 @@ function Departments() {
 
   return (
     <>
-      <form onSubmit={add} className="flex flex-col gap-gutter-sm rounded-lg border border-border bg-card p-gutter-md">
-        <div className="flex flex-wrap items-end gap-gutter-sm">
+      <form onSubmit={add} className={`${card} flex flex-col gap-gutter-sm p-gutter-lg`}>
+        <div className="flex flex-wrap items-end gap-gutter-md">
           <div className="min-w-56 flex-1"><Field label="ชื่อแผนกใหม่"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น ทรัพยากรบุคคล" className={inputCls} /></Field></div>
-          <button type="submit" disabled={busy} className={primaryBtn}><span className="material-symbols-outlined text-title-md" aria-hidden="true">add</span>เพิ่มแผนก</button>
+          <button type="submit" disabled={busy} className={primaryBtn}><span className="material-symbols-outlined text-[18px]!" aria-hidden="true">add</span>เพิ่มแผนก</button>
         </div>
         {addError && <FormError>{addError}</FormError>}
       </form>
@@ -71,17 +71,17 @@ function Departments() {
         <EmptyState><strong className="block font-title text-title-lg text-on-card">ยังไม่มีแผนก</strong>เพิ่มแผนกแรกด้านบนเพื่อใช้จัดกลุ่มและกรองรายชื่อพนักงาน</EmptyState>
       )}
       {list.data && list.data.length > 0 && (
-        <ul aria-label="รายชื่อแผนก" className="flex flex-col gap-gutter-sm">
+        <ul aria-label="รายชื่อแผนก" className={`${card} flex flex-col divide-y divide-border overflow-hidden`}>
           {list.data.map((d) => (
-            <li key={d.id} data-testid="department" className="flex flex-col gap-gutter-sm rounded-lg border border-border bg-card p-gutter-md">
-              <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <li key={d.id} data-testid="department" className="flex flex-col gap-gutter-sm p-gutter-lg">
+              <div className="flex flex-wrap items-center justify-between gap-gutter-md">
                 <div>
-                  <h2 className="font-title text-title-md text-on-card">{d.name}</h2>
-                  <p className="font-body text-body-sm tabular-nums text-on-surface-variant">จำนวนสมาชิก: {d.memberCount} คน</p>
+                  <h2 className="font-headline text-headline-sm text-on-card">{d.name}</h2>
+                  <p className="font-mono text-mono-md tabular-nums text-on-surface-variant">จำนวนสมาชิก: {d.memberCount} คน</p>
                 </div>
                 <div className="flex gap-gutter-sm">
                   <button type="button" className={btn} onClick={() => open("rename", d)}>เปลี่ยนชื่อ</button>
-                  <button type="button" className={btn} disabled={d.memberCount > 0} onClick={() => open("delete", d)}>ลบ</button>
+                  <button type="button" className={d.memberCount > 0 ? `${btn} bg-muted` : dangerBtn} disabled={d.memberCount > 0} onClick={() => open("delete", d)}>ลบ</button>
                 </div>
               </div>
               {d.memberCount > 0 && (
@@ -101,7 +101,7 @@ function Departments() {
             <Field label="ชื่อแผนกใหม่"><input value={rename} onChange={(e) => setRename(e.target.value)} className={inputCls} /></Field>
             {dialogError && <FormError>{dialogError}</FormError>}
             <div className="flex justify-end gap-gutter-sm border-t border-border pt-gutter-md">
-              <button type="button" className={btn} onClick={() => setDialog(null)}>ยกเลิก</button>
+              <button type="button" className={secondaryBtn} onClick={() => setDialog(null)}>ยกเลิก</button>
               <button type="submit" disabled={busy} className={primaryBtn}>บันทึก</button>
             </div>
           </form>
@@ -111,8 +111,8 @@ function Departments() {
         <Modal title="ยืนยันการลบแผนก" description={`คุณต้องการลบแผนก ${dialog.dept.name} ใช่หรือไม่`} onClose={() => setDialog(null)}>
           {dialogError && <div className="mb-gutter-md"><FormError>{dialogError}</FormError></div>}
           <div className="flex justify-end gap-gutter-sm border-t border-border pt-gutter-md">
-            <button type="button" className={btn} onClick={() => setDialog(null)}>ยกเลิก</button>
-            <button type="button" disabled={busy} className="inline-flex items-center rounded-default bg-destructive px-gutter-md py-gutter-sm font-label text-label-lg text-on-destructive hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={() => run(clientApi(`/api/hr/departments/${dialog.dept.id}`, { method: "DELETE" }), setDialogError, () => setDialog(null))}>ยืนยันการลบ</button>
+            <button type="button" className={secondaryBtn} onClick={() => setDialog(null)}>ยกเลิก</button>
+            <button type="button" disabled={busy} className={dangerBtn} onClick={() => run(clientApi(`/api/hr/departments/${dialog.dept.id}`, { method: "DELETE" }), setDialogError, () => setDialog(null))}>ยืนยันการลบ</button>
           </div>
         </Modal>
       )}

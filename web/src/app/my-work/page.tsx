@@ -5,7 +5,7 @@ import { useApi } from "@/lib/use-api";
 import type { Me, ReportRow } from "@/lib/types";
 import { EmptyState, ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
 import { Modal } from "@/components/modal";
-import { ReportCard, btn, primaryBtn } from "@/components/report-card";
+import { ReportCard, dangerBtn, primaryBtn, secondaryBtn } from "@/components/report-card";
 import { Toast } from "@/components/toast";
 import { UploadDialog } from "@/components/upload-dialog";
 
@@ -31,21 +31,21 @@ export default function MyWorkPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-page-margin">
+    <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg sm:px-gutter-lg">
       <div className="flex flex-wrap items-start justify-between gap-gutter-md">
-        <div className="max-w-prose">
+        <div>
           <h1 className="font-headline text-headline-lg text-on-background">งานของฉัน</h1>
           <p className="font-body text-body-md text-on-surface-variant">อัปโหลดรายงานฉบับ PDF ขนาดไม่เกิน 20 MB เพื่อเป็นหลักฐานการทำงาน (ไม่มีช่องกรอกคำอธิบาย)</p>
         </div>
         <button type="button" className={primaryBtn} onClick={() => setDialog({ kind: "new" })}>
-          <span className="material-symbols-outlined text-title-md" aria-hidden="true">upload_file</span>
+          <span className="material-symbols-outlined text-[18px]!" aria-hidden="true">upload_file</span>
           อัปโหลดรายงานใหม่
         </button>
       </div>
 
       {me.data && !me.data.hasManager && (
         <div role="note" className="flex items-center gap-gutter-sm rounded-md border border-status-warning-border bg-status-warning p-gutter-md text-on-status-warning">
-          <span className="material-symbols-outlined text-title-lg" aria-hidden="true">warning</span>
+          <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">warning</span>
           <span className="font-body text-body-md">ยังไม่มีหัวหน้า รายงานที่ส่งจะไม่มีใครยืนยัน ติดต่อ HR</span>
         </div>
       )}
@@ -65,9 +65,10 @@ export default function MyWorkPage() {
             <ReportCard
               key={r.reportId}
               row={r}
+              lead={r.latest.status === "rejected" ? <button type="button" className={primaryBtn} onClick={() => setDialog({ kind: "version", row: r })}>ส่งเวอร์ชันใหม่</button> : null}
               actions={<>
-                <button type="button" className={btn} onClick={() => setDialog({ kind: "version", row: r })}>ส่งเวอร์ชันใหม่</button>
-                {r.latest.status === "pending" && <button type="button" className={btn} onClick={() => { setWithdrawError(null); setDialog({ kind: "withdraw", row: r }); }}>ถอน</button>}
+                {r.latest.status !== "rejected" && <button type="button" className={secondaryBtn} onClick={() => setDialog({ kind: "version", row: r })}>ส่งเวอร์ชันใหม่</button>}
+                {r.latest.status === "pending" && <button type="button" className={dangerBtn} onClick={() => { setWithdrawError(null); setDialog({ kind: "withdraw", row: r }); }}>ถอน</button>}
               </>}
             />
           ))}
@@ -82,8 +83,8 @@ export default function MyWorkPage() {
         <Modal title="ยืนยันการถอนรายงาน?" description="เมื่อถอนแล้วจะย้อนกลับไม่ได้ หากต้องการส่งให้หัวหน้าตรวจอีกครั้งจะต้องอัปโหลดเวอร์ชันใหม่" onClose={() => setDialog(null)}>
           {withdrawError && <p role="alert" className="mb-gutter-md font-body text-body-md text-on-card">{withdrawError}</p>}
           <div className="flex justify-end gap-gutter-sm border-t border-border pt-gutter-md">
-            <button type="button" className={btn} onClick={() => setDialog(null)}>ยกเลิก</button>
-            <button type="button" className="inline-flex items-center rounded-default bg-destructive px-gutter-md py-gutter-sm font-label text-label-lg text-on-destructive hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" disabled={withdrawing} onClick={() => withdraw(dialog.row)}>ยืนยันการถอน</button>
+            <button type="button" className={secondaryBtn} onClick={() => setDialog(null)}>ยกเลิก</button>
+            <button type="button" className={dangerBtn} disabled={withdrawing} onClick={() => withdraw(dialog.row)}>ยืนยันการถอน</button>
           </div>
         </Modal>
       )}

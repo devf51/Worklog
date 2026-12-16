@@ -35,7 +35,7 @@ export function Modal({ title, description, onClose, dismissible = true, childre
           {description && <p id={descId} className="font-body text-body-sm text-on-surface-variant">{description}</p>}
         </div>
         {dismissible && <button type="button" aria-label="ปิดหน้าต่าง" onClick={() => ref.current?.close()} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-default text-on-surface-variant hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="material-symbols-outlined text-title-lg" aria-hidden="true">close</span>
+          <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">close</span>
         </button>}
       </header>
       {children}
