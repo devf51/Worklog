@@ -9,6 +9,8 @@ const API_ERRORS: Record<string, string> = {
   WRONG_CURRENT: "รหัสผ่านปัจจุบันไม่ถูกต้อง",
   PASSWORD_TOO_SHORT: "รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร",
   SAME_AS_OLD: "รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม",
+  INVALID: "รหัสผ่านยาวเกินไป ต้องไม่เกิน 1,024 ตัวอักษร",
+  TOO_MANY_ATTEMPTS: "ลองหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่ หรือติดต่อ HR",
 };
 
 export default function ChangePasswordPage() {
@@ -37,7 +39,7 @@ export default function ChangePasswordPage() {
         setTimeout(() => location.assign("/"), 1500);
         return;
       }
-      const code = res.status === 422 ? (await res.json().catch(() => ({}))).error : null;
+      const code = res.status === 422 || res.status === 429 ? (await res.json().catch(() => ({}))).error : null;
       setError(API_ERRORS[code] ?? "บันทึกรหัสผ่านไม่สำเร็จ ลองอีกครั้งในอีกสักครู่");
     } catch {
       setError("เชื่อมต่อระบบไม่ได้ ลองอีกครั้งในอีกสักครู่");

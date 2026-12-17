@@ -192,3 +192,85 @@ async fn concurrent_failures_cannot_exceed_limit(pool: PgPool) {
     assert!(locked);
     assert_eq!(login_status(&app, "a@x.com", &pw).await.0, 422);
 }
+
+async fn failure_rows(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM login_failures").fetch_one(pool).await.unwrap()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn change_password_needs_the_callers_session_to_still_exist(pool: PgPool) {
+    // HR reset revokes sessions; a change_password that already passed the extractor must not overwrite the reset.
+    let (id, pw) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let r = worklog_backend::auth::change_password(&pool, id, &pw, "a-brand-new-password", "no-such-session-token").await;
+    assert!(matches!(r, Err(worklog_backend::error::AppError::Unauthenticated)), "{r:?}");
+    let (hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id=$1").bind(id).fetch_one(&pool).await.unwrap();
+    assert!(worklog_backend::auth::password::verify_password(&pw, &hash), "password must be unchanged");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn session_is_only_created_for_the_hash_that_was_verified(pool: PgPool) {
+    use worklog_backend::auth::session::create_session_for_hash;
+    let (id, _) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let (hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id=$1").bind(id).fetch_one(&pool).await.unwrap();
+    assert!(create_session_for_hash(&pool, id, &hash).await.unwrap().is_some());
+    sqlx::query("UPDATE users SET password_hash='changed' WHERE id=$1").bind(id).execute(&pool).await.unwrap();
+    assert!(create_session_for_hash(&pool, id, &hash).await.unwrap().is_none(), "stale hash must not get a session");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn oversized_password_or_email_is_refused_without_hashing_or_a_failure_row(pool: PgPool) {
+    seed_user(&pool, "a@x.com", "employee", None).await;
+    let app = test_app(pool.clone());
+    let (st, _) = login_status(&app, "a@x.com", &"x".repeat(2000)).await;
+    assert_eq!(st, 422);
+    let (st, _) = login_status(&app, &format!("{}@x.com", "a".repeat(300)), "whatever-password").await;
+    assert_eq!(st, 422);
+    assert_eq!(failure_rows(&pool).await, 0, "refused before counting");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn unknown_emails_do_not_grow_login_failures(pool: PgPool) {
+    seed_user(&pool, "a@x.com", "employee", None).await;
+    let app = test_app(pool.clone());
+    for i in 0..5 {
+        assert_eq!(login_status(&app, &format!("nobody{i}@x.com"), "wrong-password-1").await.0, 422);
+    }
+    assert_eq!(failure_rows(&pool).await, 0);
+    assert_eq!(login_status(&app, "a@x.com", "wrong-password-1").await.0, 422);
+    assert_eq!(failure_rows(&pool).await, 1);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn change_password_guesses_are_limited_and_oversized_input_refused(pool: PgPool) {
+    let (_, pw) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let app = test_app(pool);
+    let c = login_cookie(&app, "a@x.com", &pw).await;
+    let change = |cur: &str| json_post("/api/me/password", Some(&c), json!({"current":cur,"next":"a-brand-new-password"}));
+    let (st, e) = send(&app, change(&"x".repeat(2000))).await;
+    assert_eq!((st, e["error"].as_str()), (422, Some("INVALID")));
+    for _ in 0..5 {
+        assert_eq!(send(&app, change("wrong-current-pass")).await.1["error"], "WRONG_CURRENT");
+    }
+    let (st, e) = send(&app, change(&pw)).await; // even the right password is refused once the guesses ran out
+    assert_eq!((st, e["error"].as_str()), (429, Some("TOO_MANY_ATTEMPTS")));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn hr_reset_clears_a_login_lock(pool: PgPool) {
+    let (hr, hrpw) = seed_user(&pool, "hr@x.com", "hr", None).await;
+    let (user, _) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let _ = hr;
+    let app = test_app(pool.clone());
+    for _ in 0..5 {
+        login_status(&app, "a@x.com", "wrong-password-1").await;
+    }
+    let locked: bool = sqlx::query_scalar("SELECT locked_until > now() FROM login_failures").fetch_one(&pool).await.unwrap();
+    assert!(locked);
+    let c = login_cookie(&app, "hr@x.com", &hrpw).await;
+    let r = req(Method::PATCH, &format!("/api/hr/users/{user}")).header(header::COOKIE, &c).header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "resetPassword": true }).to_string())).unwrap();
+    let (st, v) = send(&app, r).await;
+    assert_eq!(st, 200);
+    let temp = v["tempPassword"].as_str().expect("temp password").to_string();
+    login_cookie(&app, "a@x.com", &temp).await;
+}
