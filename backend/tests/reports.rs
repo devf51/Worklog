@@ -365,3 +365,76 @@ async fn me_pending_review_count_matches_queue(pool: PgPool) {
     assert_eq!(q.as_array().unwrap().len(), 2);
     assert_eq!(me["pendingReviewCount"], 2);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn reject_comment_has_an_upper_bound(pool: PgPool) {
+    let w = world(pool).await;
+    let (_, v) = upload(&w.app, &w.a, "r.pdf", &pdf("1")).await;
+    let p = format!("/api/versions/{}/reject", id(&v, "versionId"));
+    let (st, e) = call(&w.app, Method::POST, &p, &w.b, Some(json!({ "comment": "ก".repeat(2001) }))).await;
+    assert_eq!((st, e["error"].as_str()), (422, Some("COMMENT_TOO_LONG")));
+    assert_eq!(call(&w.app, Method::POST, &p, &w.b, Some(json!({ "comment": "ก".repeat(2000) }))).await.0, 204);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn an_owner_cannot_store_more_than_the_version_quota(pool: PgPool) {
+    let w = world(pool).await;
+    let alice = actor(w.alice, Role::Employee);
+    let (report, _) = reports::upload(&w.pool, &alice, "r.pdf", &pdf("1")).await.unwrap();
+    for _ in 1..reports::MAX_VERSIONS_PER_OWNER {
+        reports::add_version(&w.pool, &alice, report, "r.pdf", &pdf("1")).await.unwrap();
+    }
+    let r = reports::add_version(&w.pool, &alice, report, "r.pdf", &pdf("1")).await;
+    assert!(matches!(r, Err(AppError::QuotaExceeded)), "{r:?}");
+    let r = reports::upload(&w.pool, &alice, "r.pdf", &pdf("1")).await;
+    assert!(matches!(r, Err(AppError::QuotaExceeded)), "{r:?}");
+    // another owner is unaffected
+    assert!(reports::upload(&w.pool, &actor(w.bob, Role::Employee), "r.pdf", &pdf("1")).await.is_ok());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn an_owner_cannot_store_more_than_the_byte_quota(pool: PgPool) {
+    let w = world(pool).await;
+    let alice = actor(w.alice, Role::Employee);
+    let (report, _) = reports::upload(&w.pool, &alice, "r.pdf", &pdf("1")).await.unwrap();
+    sqlx::query(
+        "INSERT INTO report_versions (report_id, version_no, file_name, file_bytes, sha256, status) \
+         VALUES ($1, 2, 'big.pdf', convert_to(repeat('x', $2), 'UTF8'), 'x', 'withdrawn')",
+    )
+    .bind(report)
+    .bind((reports::MAX_BYTES_PER_OWNER - 1024) as i32)
+    .execute(&w.pool)
+    .await
+    .unwrap();
+    let r = reports::add_version(&w.pool, &alice, report, "r.pdf", &[b"%PDF".as_slice(), &[b'x'; 4096]].concat()).await;
+    assert!(matches!(r, Err(AppError::QuotaExceeded)), "{r:?}");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_manager_reassigned_mid_request_cannot_confirm(pool: PgPool) {
+    let w = world(pool).await;
+    let (_, vid) = reports::upload(&w.pool, &actor(w.alice, Role::Employee), "r.pdf", &pdf("1")).await.unwrap();
+    // HR is moving Alice to another team: the owner row is locked until that transaction commits.
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("UPDATE users SET manager_id = NULL WHERE id = $1").bind(w.alice).execute(&mut *tx).await.unwrap();
+    let (p, bob) = (w.pool.clone(), actor(w.bob, Role::Employee));
+    let confirm = tokio::spawn(async move { reports::confirm(&p, &bob, vid).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tx.commit().await.unwrap();
+    let r = confirm.await.unwrap();
+    assert!(matches!(r, Err(AppError::NotFound)), "{r:?}");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_manager_reassigned_mid_request_cannot_download(pool: PgPool) {
+    let w = world(pool).await;
+    let (_, vid) = reports::upload(&w.pool, &actor(w.alice, Role::Employee), "r.pdf", &pdf("1")).await.unwrap();
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("UPDATE users SET manager_id = NULL WHERE id = $1").bind(w.alice).execute(&mut *tx).await.unwrap();
+    let (p, bob) = (w.pool.clone(), actor(w.bob, Role::Employee));
+    let get = tokio::spawn(async move { reports::get_file(&p, &bob, vid).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tx.commit().await.unwrap();
+    let r = get.await.unwrap();
+    assert!(matches!(r, Err(AppError::NotFound)), "{:?}", r.map(|f| f.0));
+}

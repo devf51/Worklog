@@ -4,16 +4,19 @@ pub mod session;
 use crate::{error::AppError, model::{Actor, Role}, state::AppState};
 use axum::{extract::FromRequestParts, http::request::Parts};
 use axum_extra::extract::CookieJar;
-use password::{hash_password, verify_password};
-use session::{create_session, hash_token, revoke_all_sessions};
+use password::{hash_blocking, hash_password, verify_blocking, MAX_PASSWORD_BYTES};
+use session::{create_session_for_hash, hash_token, revoke_all_sessions};
 use sqlx::PgPool;
-use std::sync::OnceLock;
+use std::sync::{atomic::{AtomicI64, Ordering}, OnceLock};
 use uuid::Uuid;
 
 pub const COOKIE: &str = "wl_session";
 const MAX_FAILURES: i32 = 5;
+/// Failures per account across all addresses; keeps one address from locking the owner out while still capping spread-out guessing.
+const MAX_FAILURES_ANY_ADDRESS: i32 = 50;
 const LOCK_MINUTES: i32 = 15;
 const MIN_PASSWORD_CHARS: usize = 12;
+const MAX_EMAIL_BYTES: usize = 254;
 const ALLOWED_WHEN_MUST_CHANGE: [&str; 3] = ["/api/me", "/api/me/password", "/api/auth/logout"];
 
 pub struct CurrentUser {
@@ -49,10 +52,10 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| hash_password("dummy-password-for-timing"))
 }
 
-/// Atomically claims one login attempt for `email` with a single upsert and counts it; the account locks
-/// on the 5th attempt in a 15-minute window. Only attempts 1..=5 of a window may verify the password
+/// Atomically claims one attempt for `key` with a single upsert and counts it; the key locks
+/// on the `max`-th attempt in a 15-minute window. Only attempts 1..=max of a window may verify the password
 /// (later ones, including while locked, keep counting but are refused). Success deletes the row.
-async fn claim_attempt(pool: &PgPool, email: &str) -> Result<bool, AppError> {
+async fn claim_attempt(pool: &PgPool, email: &str, max: i32) -> Result<bool, AppError> {
     let locked = "COALESCE(login_failures.locked_until > now(), false)";
     let reset = format!(
         "(NOT {locked} AND (COALESCE(login_failures.locked_until <= now(), false) \
@@ -70,18 +73,42 @@ async fn claim_attempt(pool: &PgPool, email: &str) -> Result<bool, AppError> {
     );
     let (count,): (i32,) = sqlx::query_as(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
         .bind(email)
-        .bind(MAX_FAILURES)
+        .bind(max)
         .bind(LOCK_MINUTES)
         .fetch_one(pool)
         .await?;
-    Ok(count <= MAX_FAILURES)
+    Ok(count <= max)
 }
 
-/// Ok(None) = bad credentials, unknown/inactive user, or locked (indistinguishable to the caller).
-pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<(String, bool)>, AppError> {
+/// Drops counters whose window and lock are over. Per-address keys make the table grow with attackers, so login
+/// calls this at most once a minute per process (shortcut: a table scan, fine until login_failures reaches millions of rows).
+pub async fn purge_stale_failures(pool: &PgPool) -> Result<(), AppError> {
+    sqlx::query(
+        "DELETE FROM login_failures WHERE (locked_until IS NULL OR locked_until <= now()) \
+         AND COALESCE(window_started_at, '-infinity') <= now() - make_interval(mins => $1)",
+    )
+    .bind(LOCK_MINUTES)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn purge_occasionally(pool: &PgPool) {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    if now - LAST.load(Ordering::Relaxed) >= 60 {
+        LAST.store(now, Ordering::Relaxed);
+        if let Err(e) = purge_stale_failures(pool).await {
+            tracing::warn!("purge login_failures: {e}");
+        }
+    }
+}
+
+/// Ok(None) = bad credentials, unknown/inactive user, locked, or oversized input (indistinguishable to the caller).
+pub async fn login(pool: &PgPool, email: &str, password: &str, ip: &str) -> Result<Option<(String, bool)>, AppError> {
     let email = email.trim().to_lowercase();
-    if !claim_attempt(pool, &email).await? {
-        return Ok(None); // locked: reject without verifying
+    if email.len() > MAX_EMAIL_BYTES || password.len() > MAX_PASSWORD_BYTES {
+        return Ok(None); // refused before any hashing or counting
     }
     let user: Option<(Uuid, String, bool)> = sqlx::query_as(
         "SELECT id, password_hash, must_change_password FROM users WHERE lower(email) = $1 AND active",
@@ -89,14 +116,23 @@ pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<
     .bind(&email)
     .fetch_optional(pool)
     .await?;
-    // Always verify once so unknown emails cost the same as wrong passwords.
-    let phc = user.as_ref().map_or(dummy_hash(), |u| u.1.as_str());
-    let ok = verify_password(password, phc) && user.is_some();
-    let Some((id, _, must_change)) = user.filter(|_| ok) else {
-        return Ok(None); // the claim already counted this failure
+    let Some((id, phc, must_change)) = user else {
+        // Unknown emails cost the same Argon2 run but leave no login_failures row, so the table is bounded by the user count.
+        verify_blocking(password.to_string(), dummy_hash().to_string()).await;
+        return Ok(None);
     };
-    sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&email).execute(pool).await?;
-    Ok(Some((create_session(pool, id).await?, must_change)))
+    purge_occasionally(pool).await;
+    // Two counters: this address (5) and the account as a whole (50). The address counter goes first, so an address that is
+    // already locked cannot keep burning the account-wide one.
+    let per_address = format!("{email}|{ip}");
+    if !claim_attempt(pool, &per_address, MAX_FAILURES).await? || !claim_attempt(pool, &email, MAX_FAILURES_ANY_ADDRESS).await? {
+        return Ok(None); // locked: reject without verifying
+    }
+    if !verify_blocking(password.to_string(), phc.clone()).await {
+        return Ok(None); // the claims already counted this failure
+    }
+    sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&per_address).execute(pool).await?;
+    Ok(create_session_for_hash(pool, id, &phc).await?.map(|t| (t, must_change)))
 }
 
 pub async fn change_password(
@@ -106,13 +142,32 @@ pub async fn change_password(
     next: &str,
     keep_token: &str,
 ) -> Result<(), AppError> {
-    let (hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1")
+    if current.len() > MAX_PASSWORD_BYTES || next.len() > MAX_PASSWORD_BYTES {
+        return Err(AppError::Invalid("password too long".into()));
+    }
+    // Guessing `current` with a stolen cookie is limited like login is (5 wrong per 15 minutes per user).
+    let key = format!("pw:{user_id}");
+    if !claim_attempt(pool, &key, MAX_FAILURES).await? {
+        return Err(AppError::TooManyAttempts);
+    }
+    // The row lock serialises this with an HR reset: whichever commits second sees the other's hash and sessions.
+    let mut tx = pool.begin().await?;
+    let (hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1 FOR UPDATE")
         .bind(user_id)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
-    if !verify_password(current, &hash) {
+    let alive: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sessions WHERE user_id = $1 AND token_hash = $2 AND expires_at > now())")
+        .bind(user_id)
+        .bind(hash_token(keep_token))
+        .fetch_one(&mut *tx)
+        .await?;
+    if !alive {
+        return Err(AppError::Unauthenticated); // revoked (e.g. by an HR reset) after this request was authenticated
+    }
+    if !verify_blocking(current.to_string(), hash).await {
         return Err(AppError::WrongCurrent);
     }
+    sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&key).execute(pool).await?; // outside the tx: stays reset even if the new password is rejected below
     if next.chars().count() < MIN_PASSWORD_CHARS {
         return Err(AppError::PasswordTooShort);
     }
@@ -121,10 +176,12 @@ pub async fn change_password(
     }
     sqlx::query("UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1")
         .bind(user_id)
-        .bind(hash_password(next))
-        .execute(pool)
+        .bind(hash_blocking(next.to_string()).await)
+        .execute(&mut *tx)
         .await?;
-    revoke_all_sessions(pool, user_id, Some(keep_token)).await
+    revoke_all_sessions(&mut *tx, user_id, Some(keep_token)).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -136,7 +193,7 @@ mod tests {
         let tasks: Vec<_> = (0..10)
             .map(|_| {
                 let pool = pool.clone();
-                tokio::spawn(async move { claim_attempt(&pool, "fresh@x.com").await.unwrap() })
+                tokio::spawn(async move { claim_attempt(&pool, "fresh@x.com", MAX_FAILURES).await.unwrap() })
             })
             .collect();
         let mut allowed = 0;

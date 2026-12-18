@@ -145,6 +145,7 @@ function Detail({ version, row, reportId, onStale }: { version: Version; row: Pe
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                     rows={4}
+                    maxLength={2000}
                     placeholder="ระบุสิ่งที่ต้องแก้ไขในเอกสาร PDF..."
                     aria-describedby="comment-help"
                     className="rounded-default border border-border bg-muted p-gutter-md font-body text-body-md text-on-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

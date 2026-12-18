@@ -8,6 +8,11 @@ use crate::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
+
+/// Per owner, counting every stored version (versions are never deleted).
+pub const MAX_VERSIONS_PER_OWNER: usize = 100;
+pub const MAX_BYTES_PER_OWNER: usize = 100 * 1024 * 1024;
+const MAX_COMMENT_CHARS: usize = 2000;
 use uuid::Uuid;
 
 /// Version columns without file_bytes; `$tail` continues the SELECT (must join `v` and `rv`).
@@ -83,6 +88,22 @@ async fn audit(c: &mut PgConnection, actor: &Actor, action: &str, version_id: Uu
     Ok(())
 }
 
+/// Refuses a new version that would pass the owner's quota. The advisory lock makes concurrent uploads by one owner count one by one.
+async fn check_quota(c: &mut PgConnection, owner: Uuid, incoming: usize) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))").bind(owner).execute(&mut *c).await?;
+    let (n, bytes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), COALESCE(sum(octet_length(v.file_bytes)), 0)::bigint FROM report_versions v \
+         JOIN reports r ON r.id = v.report_id WHERE r.owner_id = $1",
+    )
+    .bind(owner)
+    .fetch_one(&mut *c)
+    .await?;
+    if n as usize >= MAX_VERSIONS_PER_OWNER || bytes as usize + incoming > MAX_BYTES_PER_OWNER {
+        return Err(AppError::QuotaExceeded);
+    }
+    Ok(())
+}
+
 async fn insert_version(c: &mut PgConnection, report_id: Uuid, no: i32, name: &str, bytes: &[u8]) -> Result<Uuid, AppError> {
     let sha: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
     let (id,): (Uuid,) = sqlx::query_as(
@@ -105,6 +126,7 @@ pub async fn upload(pool: &PgPool, actor: &Actor, file_name: &str, bytes: &[u8])
     }
     check_pdf(bytes)?;
     let mut tx = pool.begin().await?;
+    check_quota(&mut tx, actor.id, bytes.len()).await?;
     let (report,): (Uuid,) = sqlx::query_as("INSERT INTO reports (owner_id) VALUES ($1) RETURNING id")
         .bind(actor.id)
         .fetch_one(&mut *tx)
@@ -126,6 +148,7 @@ pub async fn add_version(pool: &PgPool, actor: &Actor, report_id: Uuid, file_nam
         return Err(AppError::NotFound);
     }
     check_pdf(bytes)?;
+    check_quota(&mut tx, actor.id, bytes.len()).await?;
     let old: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE report_versions SET status = 'withdrawn' WHERE report_id = $1 AND status = 'pending' RETURNING id",
     )
@@ -145,15 +168,18 @@ pub async fn add_version(pool: &PgPool, actor: &Actor, report_id: Uuid, file_nam
     Ok(version)
 }
 
-/// Owner, owner's CURRENT manager and the version status, read fresh from the DB.
-async fn version_target(pool: &PgPool, version_id: Uuid) -> Result<Target, AppError> {
-    let row: Option<(Uuid, Option<Uuid>, VersionStatus)> = sqlx::query_as(
+/// Owner, owner's CURRENT manager and the version status, read fresh from the DB. With `lock` the owner row is
+/// share-locked until the caller's transaction ends, so HR cannot change the manager between this check and the write.
+async fn version_target(c: &mut PgConnection, version_id: Uuid, lock: bool) -> Result<Target, AppError> {
+    let sql = format!(
         "SELECT r.owner_id, o.manager_id, v.status FROM report_versions v \
-         JOIN reports r ON r.id = v.report_id JOIN users o ON o.id = r.owner_id WHERE v.id = $1",
-    )
-    .bind(version_id)
-    .fetch_optional(pool)
-    .await?;
+         JOIN reports r ON r.id = v.report_id JOIN users o ON o.id = r.owner_id WHERE v.id = $1{}",
+        if lock { " FOR SHARE OF o" } else { "" }
+    );
+    let row: Option<(Uuid, Option<Uuid>, VersionStatus)> = sqlx::query_as(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
+        .bind(version_id)
+        .fetch_optional(c)
+        .await?;
     let (owner, manager, status) = row.ok_or(AppError::NotFound)?;
     Ok(Target { owner_id: Some(owner), owner_manager_id: manager, status: Some(status), member_manager_id: None })
 }
@@ -167,18 +193,22 @@ async fn transition(
     new_status: &str,
     comment: Option<&str>,
 ) -> Result<(), AppError> {
-    let mut target = version_target(pool, version_id).await?;
+    let mut tx = pool.begin().await?;
+    let mut target = version_target(&mut tx, version_id, true).await?;
     if action == Action::VersionReview {
         target.status = Some(VersionStatus::Pending); // pendingness is enforced atomically by the UPDATE (-> 409, not 404)
     }
     if !can(actor, action, &target) {
         return Err(AppError::NotFound);
     }
-    if action == Action::VersionReview && new_status == "rejected" && comment.map_or(0, |c| c.chars().count()) < 10 {
-        return Err(AppError::CommentTooShort);
+    if action == Action::VersionReview && new_status == "rejected" {
+        match comment.map_or(0, |c| c.chars().count()) {
+            n if n < 10 => return Err(AppError::CommentTooShort),
+            n if n > MAX_COMMENT_CHARS => return Err(AppError::CommentTooLong),
+            _ => {}
+        }
     }
     let reviewer = (action == Action::VersionReview).then_some(actor.id);
-    let mut tx = pool.begin().await?;
     let n = sqlx::query(
         "UPDATE report_versions SET status = $2, reviewed_by = $3, \
          reviewed_at = CASE WHEN $3::uuid IS NULL THEN NULL ELSE now() END, review_comment = $4 \
@@ -338,12 +368,13 @@ struct OwnedVersion {
 }
 
 pub async fn get_file(pool: &PgPool, actor: &Actor, version_id: Uuid) -> Result<(String, Vec<u8>), AppError> {
-    let target = version_target(pool, version_id).await?;
+    let mut tx = pool.begin().await?;
+    let target = version_target(&mut tx, version_id, true).await?;
     if !can(actor, Action::VersionRead, &target) {
         return Err(AppError::NotFound);
     }
     Ok(sqlx::query_as("SELECT file_name, file_bytes FROM report_versions WHERE id = $1")
         .bind(version_id)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?)
 }

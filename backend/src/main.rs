@@ -11,5 +11,6 @@ async fn main() {
     sqlx::migrate!("./migrations").run(&pool).await.expect("run migrations");
     let listener = tokio::net::TcpListener::bind(config.bind_addr).await.expect("bind");
     tracing::info!("listening on {}", config.bind_addr);
-    axum::serve(listener, app(AppState { pool, config: Arc::new(config) })).await.expect("serve");
+    let app = app(AppState { pool, config: Arc::new(config) });
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
 }

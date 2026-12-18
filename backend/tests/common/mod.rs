@@ -19,6 +19,7 @@ pub fn test_state(pool: PgPool) -> AppState {
         bind_addr: "127.0.0.1:8080".parse().unwrap(),
         app_origin: ORIGIN.into(),
         cookie_secure: false,
+        trust_proxy: true,
     };
     AppState { pool, config: Arc::new(config) }
 }

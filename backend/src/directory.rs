@@ -1,4 +1,4 @@
-use crate::{auth::{password::hash_password, session::revoke_all_sessions}, error::AppError, model::Role};
+use crate::{auth::{password::hash_blocking, session::revoke_all_sessions}, error::AppError, model::Role};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -114,7 +114,7 @@ pub async fn create_user(pool: &PgPool, actor: Uuid, u: NewUser) -> Result<(Uuid
     )
     .bind(&email)
     .bind(name)
-    .bind(hash_password(&pw))
+    .bind(hash_blocking(pw.clone()).await)
     .bind(role_str(u.role))
     .bind(u.department_id)
     .bind(u.manager_id)
@@ -199,12 +199,18 @@ async fn reset_password_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: 
     let pw = temp_password();
     let res = sqlx::query("UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1")
         .bind(id)
-        .bind(hash_password(&pw))
+        .bind(hash_blocking(pw.clone()).await)
         .execute(&mut **tx)
         .await?;
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    // A reset is also the way out of a login lock (anyone can lock an account by guessing); the change-password counter goes too.
+    sqlx::query("DELETE FROM login_failures WHERE email = $2 OR EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND (email = lower(u.email) OR starts_with(email, lower(u.email) || '|')))")
+        .bind(id)
+        .bind(format!("pw:{id}"))
+        .execute(&mut **tx)
+        .await?;
     audit(tx, actor, "user.reset_password", serde_json::json!({ "userId": id })).await?;
     Ok(pw)
 }
