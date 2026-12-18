@@ -206,7 +206,7 @@ async fn reset_password_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: 
         return Err(AppError::NotFound);
     }
     // A reset is also the way out of a login lock (anyone can lock an account by guessing); the change-password counter goes too.
-    sqlx::query("DELETE FROM login_failures WHERE email = $2 OR email = (SELECT lower(email) FROM users WHERE id = $1)")
+    sqlx::query("DELETE FROM login_failures WHERE email = $2 OR EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND (email = lower(u.email) OR starts_with(email, lower(u.email) || '|')))")
         .bind(id)
         .bind(format!("pw:{id}"))
         .execute(&mut **tx)

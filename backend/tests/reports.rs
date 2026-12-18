@@ -424,3 +424,17 @@ async fn a_manager_reassigned_mid_request_cannot_confirm(pool: PgPool) {
     let r = confirm.await.unwrap();
     assert!(matches!(r, Err(AppError::NotFound)), "{r:?}");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_manager_reassigned_mid_request_cannot_download(pool: PgPool) {
+    let w = world(pool).await;
+    let (_, vid) = reports::upload(&w.pool, &actor(w.alice, Role::Employee), "r.pdf", &pdf("1")).await.unwrap();
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("UPDATE users SET manager_id = NULL WHERE id = $1").bind(w.alice).execute(&mut *tx).await.unwrap();
+    let (p, bob) = (w.pool.clone(), actor(w.bob, Role::Employee));
+    let get = tokio::spawn(async move { reports::get_file(&p, &bob, vid).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tx.commit().await.unwrap();
+    let r = get.await.unwrap();
+    assert!(matches!(r, Err(AppError::NotFound)), "{:?}", r.map(|f| f.0));
+}

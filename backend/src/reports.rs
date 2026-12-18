@@ -368,13 +368,13 @@ struct OwnedVersion {
 }
 
 pub async fn get_file(pool: &PgPool, actor: &Actor, version_id: Uuid) -> Result<(String, Vec<u8>), AppError> {
-    // Read-only: a racing manager change gains nothing here beyond the file the caller could read a moment ago.
-    let target = version_target(&mut *pool.acquire().await?, version_id, false).await?;
+    let mut tx = pool.begin().await?;
+    let target = version_target(&mut tx, version_id, true).await?;
     if !can(actor, Action::VersionRead, &target) {
         return Err(AppError::NotFound);
     }
     Ok(sqlx::query_as("SELECT file_name, file_bytes FROM report_versions WHERE id = $1")
         .bind(version_id)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?)
 }

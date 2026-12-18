@@ -11,6 +11,7 @@ async fn health_ok(pool: PgPool) {
         bind_addr: "127.0.0.1:8080".parse().unwrap(),
         app_origin: "http://localhost:3000".into(),
         cookie_secure: false,
+        trust_proxy: false,
     };
     let res = app(AppState { pool, config: Arc::new(config) })
         .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())

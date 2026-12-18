@@ -6,6 +6,8 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     pub app_origin: String,
     pub cookie_secure: bool,
+    /// Behind a reverse proxy: take the client address from the last `X-Forwarded-For` entry (the one the proxy appended).
+    pub trust_proxy: bool,
 }
 
 impl Config {
@@ -17,6 +19,7 @@ impl Config {
             .map_err(|e| format!("BIND_ADDR: {e}"))?;
         let app_origin = env::var("APP_ORIGIN").map_err(|_| "APP_ORIGIN is required")?;
         let cookie_secure = env::var("COOKIE_SECURE").is_ok_and(|v| v == "true" || v == "1");
-        Ok(Self { database_url, bind_addr, app_origin, cookie_secure })
+        let trust_proxy = env::var("TRUST_PROXY").is_ok_and(|v| v == "true" || v == "1");
+        Ok(Self { database_url, bind_addr, app_origin, cookie_secure, trust_proxy })
     }
 }

@@ -7,11 +7,13 @@ use axum_extra::extract::CookieJar;
 use password::{hash_blocking, hash_password, verify_blocking, MAX_PASSWORD_BYTES};
 use session::{create_session_for_hash, hash_token, revoke_all_sessions};
 use sqlx::PgPool;
-use std::sync::OnceLock;
+use std::sync::{atomic::{AtomicI64, Ordering}, OnceLock};
 use uuid::Uuid;
 
 pub const COOKIE: &str = "wl_session";
 const MAX_FAILURES: i32 = 5;
+/// Failures per account across all addresses; keeps one address from locking the owner out while still capping spread-out guessing.
+const MAX_FAILURES_ANY_ADDRESS: i32 = 50;
 const LOCK_MINUTES: i32 = 15;
 const MIN_PASSWORD_CHARS: usize = 12;
 const MAX_EMAIL_BYTES: usize = 254;
@@ -50,10 +52,10 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| hash_password("dummy-password-for-timing"))
 }
 
-/// Atomically claims one login attempt for `email` with a single upsert and counts it; the account locks
-/// on the 5th attempt in a 15-minute window. Only attempts 1..=5 of a window may verify the password
+/// Atomically claims one attempt for `key` with a single upsert and counts it; the key locks
+/// on the `max`-th attempt in a 15-minute window. Only attempts 1..=max of a window may verify the password
 /// (later ones, including while locked, keep counting but are refused). Success deletes the row.
-async fn claim_attempt(pool: &PgPool, email: &str) -> Result<bool, AppError> {
+async fn claim_attempt(pool: &PgPool, email: &str, max: i32) -> Result<bool, AppError> {
     let locked = "COALESCE(login_failures.locked_until > now(), false)";
     let reset = format!(
         "(NOT {locked} AND (COALESCE(login_failures.locked_until <= now(), false) \
@@ -71,15 +73,39 @@ async fn claim_attempt(pool: &PgPool, email: &str) -> Result<bool, AppError> {
     );
     let (count,): (i32,) = sqlx::query_as(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
         .bind(email)
-        .bind(MAX_FAILURES)
+        .bind(max)
         .bind(LOCK_MINUTES)
         .fetch_one(pool)
         .await?;
-    Ok(count <= MAX_FAILURES)
+    Ok(count <= max)
+}
+
+/// Drops counters whose window and lock are over. Per-address keys make the table grow with attackers, so login
+/// calls this at most once a minute per process (shortcut: a table scan, fine until login_failures reaches millions of rows).
+pub async fn purge_stale_failures(pool: &PgPool) -> Result<(), AppError> {
+    sqlx::query(
+        "DELETE FROM login_failures WHERE (locked_until IS NULL OR locked_until <= now()) \
+         AND COALESCE(window_started_at, '-infinity') <= now() - make_interval(mins => $1)",
+    )
+    .bind(LOCK_MINUTES)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn purge_occasionally(pool: &PgPool) {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    if now - LAST.load(Ordering::Relaxed) >= 60 {
+        LAST.store(now, Ordering::Relaxed);
+        if let Err(e) = purge_stale_failures(pool).await {
+            tracing::warn!("purge login_failures: {e}");
+        }
+    }
 }
 
 /// Ok(None) = bad credentials, unknown/inactive user, locked, or oversized input (indistinguishable to the caller).
-pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<(String, bool)>, AppError> {
+pub async fn login(pool: &PgPool, email: &str, password: &str, ip: &str) -> Result<Option<(String, bool)>, AppError> {
     let email = email.trim().to_lowercase();
     if email.len() > MAX_EMAIL_BYTES || password.len() > MAX_PASSWORD_BYTES {
         return Ok(None); // refused before any hashing or counting
@@ -95,13 +121,17 @@ pub async fn login(pool: &PgPool, email: &str, password: &str) -> Result<Option<
         verify_blocking(password.to_string(), dummy_hash().to_string()).await;
         return Ok(None);
     };
-    if !claim_attempt(pool, &email).await? {
+    purge_occasionally(pool).await;
+    // Two counters: this address (5) and the account as a whole (50). The address counter goes first, so an address that is
+    // already locked cannot keep burning the account-wide one.
+    let per_address = format!("{email}|{ip}");
+    if !claim_attempt(pool, &per_address, MAX_FAILURES).await? || !claim_attempt(pool, &email, MAX_FAILURES_ANY_ADDRESS).await? {
         return Ok(None); // locked: reject without verifying
     }
     if !verify_blocking(password.to_string(), phc.clone()).await {
-        return Ok(None); // the claim already counted this failure
+        return Ok(None); // the claims already counted this failure
     }
-    sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&email).execute(pool).await?;
+    sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&per_address).execute(pool).await?;
     Ok(create_session_for_hash(pool, id, &phc).await?.map(|t| (t, must_change)))
 }
 
@@ -117,7 +147,7 @@ pub async fn change_password(
     }
     // Guessing `current` with a stolen cookie is limited like login is (5 wrong per 15 minutes per user).
     let key = format!("pw:{user_id}");
-    if !claim_attempt(pool, &key).await? {
+    if !claim_attempt(pool, &key, MAX_FAILURES).await? {
         return Err(AppError::TooManyAttempts);
     }
     // The row lock serialises this with an HR reset: whichever commits second sees the other's hash and sessions.
@@ -163,7 +193,7 @@ mod tests {
         let tasks: Vec<_> = (0..10)
             .map(|_| {
                 let pool = pool.clone();
-                tokio::spawn(async move { claim_attempt(&pool, "fresh@x.com").await.unwrap() })
+                tokio::spawn(async move { claim_attempt(&pool, "fresh@x.com", MAX_FAILURES).await.unwrap() })
             })
             .collect();
         let mut allowed = 0;
