@@ -24,6 +24,23 @@ use state::AppState;
 /// Every request but the two uploads (those raise it in routes/reports.rs).
 const BODY_LIMIT: usize = 64 * 1024;
 
+/// Applies the migrations, or with `migrate = false` (the restricted app role cannot) checks they were applied.
+pub async fn prepare_schema(pool: &sqlx::PgPool, migrate: bool) -> Result<(), String> {
+    let migrator = sqlx::migrate!("./migrations");
+    if migrate {
+        return migrator.run(pool).await.map_err(|e| e.to_string());
+    }
+    let applied: Option<i64> = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    let wanted = migrator.iter().map(|m| m.version).max();
+    if applied < wanted {
+        return Err(format!("database is at migration {applied:?}, this build needs {wanted:?}: run it once as the owner"));
+    }
+    Ok(())
+}
+
 /// How the app (not the migrations) connects: no single statement may run for ever.
 pub fn app_connect_options(options: sqlx::postgres::PgConnectOptions) -> sqlx::postgres::PgConnectOptions {
     options.options([("statement_timeout", "30s")])

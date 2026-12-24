@@ -10,14 +10,18 @@ DROP INDEX report_versions_report_version;
 
 CREATE UNIQUE INDEX report_versions_one_pending ON report_versions (report_id) WHERE status = 'pending';
 
--- NOT VALID: binds new and changed rows without failing on anything stored earlier.
-ALTER TABLE report_versions ADD CONSTRAINT report_versions_file_name_length CHECK (char_length(file_name) <= 255) NOT VALID;
-ALTER TABLE users ADD CONSTRAINT users_name_length CHECK (char_length(name) <= 200) NOT VALID;
-ALTER TABLE users ADD CONSTRAINT users_email_length CHECK (char_length(email) <= 254) NOT VALID;
-ALTER TABLE departments ADD CONSTRAINT departments_name_length CHECK (char_length(name) <= 200) NOT VALID;
+-- Checked against stored rows too: an over-long one stops the migration here instead of failing later updates.
+ALTER TABLE report_versions ADD CONSTRAINT report_versions_file_name_length CHECK (char_length(file_name) <= 255);
+ALTER TABLE users ADD CONSTRAINT users_name_length CHECK (char_length(name) <= 200);
+ALTER TABLE users ADD CONSTRAINT users_email_length CHECK (char_length(email) <= 254);
+ALTER TABLE departments ADD CONSTRAINT departments_name_length CHECK (char_length(name) <= 200);
 
 -- Row triggers do not fire on TRUNCATE.
 CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON audit_log
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 CREATE TRIGGER report_versions_no_truncate BEFORE TRUNCATE ON report_versions
     FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+
+-- A report never changes hands or disappears. (UPDATE privilege stays: SELECT ... FOR UPDATE needs it.)
+CREATE TRIGGER reports_frozen BEFORE UPDATE OR DELETE ON reports
+    FOR EACH ROW EXECUTE FUNCTION forbid_change();

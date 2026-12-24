@@ -112,3 +112,70 @@ async fn app_connections_have_a_statement_timeout(pool: PgPool) {
     let t: String = sqlx::query_scalar("SHOW statement_timeout").fetch_one(&app_pool).await.unwrap();
     assert_eq!(t, "30s");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_real_sized_pdf_uploads_over_http(pool: PgPool) {
+    let (_, pw) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let app = test_app(pool);
+    let c = login_cookie(&app, "a@x.com", &pw).await;
+    let mut body = b"--XB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.pdf\"\r\n\r\n%PDF".to_vec();
+    body.resize(body.len() + 1_000_000, b'a');
+    body.extend_from_slice(b"\r\n--XB--\r\n");
+    let r = req(Method::POST, "/api/reports").header(header::COOKIE, c).header(header::CONTENT_TYPE, "multipart/form-data; boundary=XB");
+    assert_eq!(app.oneshot(r.body(Body::from(body)).unwrap()).await.unwrap().status(), 201);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_report_cannot_be_moved_or_deleted(pool: PgPool) {
+    let (a, _) = seed_user(&pool, "a@x.com", "employee", None).await;
+    let (b, _) = seed_user(&pool, "b@x.com", "employee", None).await;
+    let (report, _) = reports::upload(&pool, &employee(a), "a.pdf", b"%PDF").await.unwrap();
+    let r = sqlx::query("UPDATE reports SET owner_id = $2 WHERE id = $1").bind(report).bind(b).execute(&pool).await;
+    assert!(r.is_err(), "evidence was moved to another person");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn an_email_longer_than_login_accepts_is_refused_at_creation(pool: PgPool) {
+    let (hr, _) = seed_user(&pool, "hr@x.com", "hr", None).await;
+    let email = format!("{}@x.com", "ก".repeat(90)); // 96 characters, 276 bytes
+    let u = directory::NewUser { email, name: "b".into(), role: Role::Employee, department_id: None, manager_id: None };
+    assert!(matches!(directory::create_user(&pool, hr, u).await, Err(AppError::Invalid(_))));
+}
+
+/// Runs deploy/app_role.sql for real, then uses the app as `worklog_app`. The role is cluster-wide: only this test touches it.
+#[sqlx::test(migrations = "./migrations")]
+async fn the_app_works_as_the_restricted_role_and_cannot_destroy_history(pool: PgPool) {
+    let owner = pool.connect_options();
+    let db = owner.get_database().unwrap().to_string();
+    let psql = std::process::Command::new("psql")
+        .args(["-X", "-q", "-h", owner.get_host(), "-p", &owner.get_port().to_string(), "-U", owner.get_username(), "-d", &db])
+        .args(["-f", "deploy/app_role.sql"])
+        .output()
+        .expect("psql");
+    assert!(psql.status.success(), "{}", String::from_utf8_lossy(&psql.stderr));
+    let app = PgPool::connect_with((*owner).clone().username("worklog_app")).await.unwrap();
+
+    worklog_backend::prepare_schema(&app, false).await.expect("can tell the schema is current");
+    let (boss, _) = seed_user(&pool, "boss@x.com", "employee", None).await;
+    let (a, pw) = seed_user(&pool, "a@x.com", "employee", Some(boss)).await;
+    login_cookie(&test_app(app.clone()), "a@x.com", &pw).await;
+    let (report, _) = reports::upload(&app, &employee(a), "a.pdf", b"%PDF").await.unwrap();
+    let v2 = reports::add_version(&app, &employee(a), report, "a.pdf", b"%PDF").await.unwrap();
+    reports::confirm(&app, &employee(boss), v2).await.unwrap();
+    directory::reset_password(&app, boss, a).await.unwrap();
+
+    for sql in [
+        "TRUNCATE audit_log",
+        "DELETE FROM audit_log",
+        "UPDATE audit_log SET action = 'x'",
+        "DELETE FROM report_versions",
+        "DELETE FROM reports",
+        "DELETE FROM users",
+        "ALTER TABLE report_versions DISABLE TRIGGER ALL",
+    ] {
+        let e = sqlx::query(sql).execute(&app).await.expect_err(sql);
+        assert_eq!(e.as_database_error().and_then(|d| d.code()).as_deref(), Some("42501"), "{sql}: {e}");
+    }
+    app.close().await;
+    sqlx::raw_sql("DROP OWNED BY worklog_app; DROP ROLE worklog_app").execute(&pool).await.unwrap();
+}

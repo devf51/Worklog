@@ -17,7 +17,9 @@ async fn main() {
     };
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| die("DATABASE_URL is required"));
     let pool = sqlx::PgPool::connect(&url).await.unwrap_or_else(|e| die(&format!("connect: {e}")));
-    sqlx::migrate!("./migrations").run(&pool).await.unwrap_or_else(|e| die(&format!("migrate: {e}")));
+    worklog_backend::prepare_schema(&pool, worklog_backend::config::run_migrations_from_env())
+        .await
+        .unwrap_or_else(|e| die(&format!("schema: {e}")));
     let (exists,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM users WHERE role = 'hr' AND active)")
         .fetch_one(&pool)
         .await

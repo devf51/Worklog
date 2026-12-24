@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn hr_create_and_reset_hold_no_lock_while_argon2_is_queued(pool: PgPool) {
+    async fn hr_reset_holds_no_lock_while_argon2_is_queued(pool: PgPool) {
         let (id,): (Uuid,) = sqlx::query_as("INSERT INTO users (email, name, password_hash, role) VALUES ('a@x.com', 'a', 'x', 'employee') RETURNING id")
             .fetch_one(&pool)
             .await

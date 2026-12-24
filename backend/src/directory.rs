@@ -89,7 +89,8 @@ async fn audit(tx: &mut Transaction<'_, Postgres>, actor: Uuid, action: &str, de
 
 /// Both limits are also CHECKs in 0004_hardening.sql.
 const MAX_NAME_CHARS: usize = 200;
-const MAX_EMAIL_CHARS: usize = 254;
+/// Bytes, the same measure login applies.
+const MAX_EMAIL_BYTES: usize = 254;
 
 fn clean(s: &str, what: &str, max: usize) -> Result<String, AppError> {
     let s = s.trim();
@@ -103,8 +104,8 @@ fn clean(s: &str, what: &str, max: usize) -> Result<String, AppError> {
 }
 
 fn clean_email(s: &str) -> Result<String, AppError> {
-    let e = clean(s, "email", MAX_EMAIL_CHARS)?.to_lowercase();
-    if e.contains('@') { Ok(e) } else { Err(AppError::Invalid("email".into())) }
+    let e = clean(s, "email", MAX_EMAIL_BYTES)?.to_lowercase();
+    if e.len() <= MAX_EMAIL_BYTES && e.contains('@') { Ok(e) } else { Err(AppError::Invalid("email".into())) }
 }
 
 fn role_str(r: Role) -> &'static str {
