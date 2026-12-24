@@ -3,11 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { clientApi } from "@/lib/client-api";
 import { forget, sharedGet } from "@/lib/shared-get";
 
-type Result = { status: number; ok: boolean; data: unknown };
+type GetResult = { status: number; ok: boolean; data: unknown };
 
 // Nav, guard and page all ask /api/me at once; they share that one request.
 export const getJson = (path: string) =>
-  sharedGet<Result>(path, async () => {
+  sharedGet<GetResult>(path, async () => {
     const r = await clientApi(path);
     return { status: r.status, ok: r.ok, data: r.ok ? await r.json() : null };
   });
