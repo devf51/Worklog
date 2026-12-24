@@ -6,7 +6,7 @@ import { clientApi } from "@/lib/client-api";
 import { daysSince, formatThaiDate } from "@/lib/thai-date";
 import { isUuid } from "@/lib/uuid";
 import { useApi } from "@/lib/use-api";
-import type { Version } from "@/lib/types";
+import type { PendingRow, Version } from "@/lib/types";
 import { ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
 import { ManagerOnly } from "@/components/guards";
 import { Modal } from "@/components/modal";
@@ -14,7 +14,6 @@ import { PdfOpenLink, PdfViewer } from "@/components/pdf-viewer";
 import { card, dangerBtn, primaryBtn, secondaryBtn } from "@/components/report-card";
 import { StatusBadge } from "@/components/status-badge";
 import { VersionHistory } from "@/components/version-history";
-import type { PendingRow } from "../page";
 
 const MIN_COMMENT = 10;
 
