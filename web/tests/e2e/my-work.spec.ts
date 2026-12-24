@@ -112,3 +112,16 @@ test("dark mode toggles, is remembered across reloads and does not flash", async
   await page.getByRole("button", { name: "สลับโหมดสว่างหรือโหมดมืด" }).click();
   await expect(html).not.toHaveClass(/dark/);
 });
+
+test("the mobile menu stays closed after leaving a page and coming back", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginAs(page, "employee");
+  await expect(page).toHaveURL(/\/my-work$/);
+  const toggle = page.getByRole("button", { name: "เปิดเมนูนำทาง" });
+  await toggle.click();
+  await page.getByRole("link", { name: "เปลี่ยนรหัสผ่าน" }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/my-work$/);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
