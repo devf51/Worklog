@@ -77,8 +77,8 @@ async fn file(State(s): State<AppState>, u: CurrentUser, Path(id): Path<Uuid>, Q
             }
             let chunk = reports::file_chunk(&pool, id, offset)
                 .await
-                .inspect_err(|e| tracing::error!("download of {id} stopped at byte {offset}: {e}"))?;
-            Ok(Some((Bytes::from(chunk), offset + reports::FILE_CHUNK)))
+                .inspect_err(|e| tracing::error!(offset, error = %e, "download stopped"))?; // no id: see log_request
+            Ok(Some((Bytes::from(chunk), offset + i64::from(reports::FILE_CHUNK))))
         }
     });
     let disposition = content_disposition(&name, q.inline.as_deref() == Some("1"));
