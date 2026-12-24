@@ -21,10 +21,15 @@ async fn main() {
     }
     let pool = sqlx::PgPool::connect(&url).await.unwrap_or_else(|e| die(&format!("connect: {e}")));
     sqlx::migrate!("./migrations").run(&pool).await.unwrap_or_else(|e| die(&format!("migrate: {e}")));
-    sqlx::query("TRUNCATE audit_log, report_versions, reports, sessions, login_failures, users, departments RESTART IDENTITY CASCADE")
-        .execute(&pool)
-        .await
-        .unwrap_or_else(|e| die(&format!("truncate: {e}")));
+    // The no-truncate triggers are lifted for this one transaction; only the owner of the e2e database can.
+    let wipe = "BEGIN; \
+        ALTER TABLE audit_log DISABLE TRIGGER audit_log_no_truncate; \
+        ALTER TABLE report_versions DISABLE TRIGGER report_versions_no_truncate; \
+        TRUNCATE audit_log, report_versions, reports, sessions, login_failures, users, departments RESTART IDENTITY CASCADE; \
+        ALTER TABLE audit_log ENABLE TRIGGER audit_log_no_truncate; \
+        ALTER TABLE report_versions ENABLE TRIGGER report_versions_no_truncate; \
+        COMMIT";
+    sqlx::raw_sql(wipe).execute(&pool).await.unwrap_or_else(|e| die(&format!("truncate: {e}")));
     let hash = hash_password(PASSWORD);
     let insert = "INSERT INTO users (email, name, password_hash, role, manager_id, must_change_password) \
                   VALUES ($1, $2, $3, $4, (SELECT id FROM users WHERE email = $5), $6)";

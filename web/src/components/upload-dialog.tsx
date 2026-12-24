@@ -4,7 +4,7 @@ import { clientApi } from "@/lib/client-api";
 import { Modal } from "@/components/modal";
 
 const MAX = 20 * 1024 * 1024;
-const ERRORS: Record<string, string> = { NOT_PDF: "ไฟล์ต้องเป็น PDF", TOO_LARGE: "ไฟล์ใหญ่เกิน 20 MB", INVALID: "ข้อมูลไม่ครบหรือไม่ถูกต้อง เลือกไฟล์ PDF อีกครั้ง", QUOTA_EXCEEDED: "เก็บไฟล์เต็มโควตาแล้ว (สูงสุด 100 เวอร์ชันหรือ 100 MB ต่อคน) ติดต่อ HR" };
+const ERRORS: Record<string, string> = { NOT_PDF: "ไฟล์ต้องเป็น PDF", NAME_TOO_LONG: "ชื่อไฟล์ยาวเกิน 255 ตัวอักษร เปลี่ยนชื่อไฟล์แล้วลองอีกครั้ง", TOO_LARGE: "ไฟล์ใหญ่เกิน 20 MB", INVALID: "ข้อมูลไม่ครบหรือไม่ถูกต้อง เลือกไฟล์ PDF อีกครั้ง", QUOTA_EXCEEDED: "เก็บไฟล์เต็มโควตาแล้ว (สูงสุด 100 เวอร์ชันหรือ 100 MB ต่อคน) ติดต่อ HR" };
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 /** New report, or a new version when `reportId` is given. Calls `onDone` after the backend accepts the file. */
