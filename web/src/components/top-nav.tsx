@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { clientApi } from "@/lib/client-api";
+import { getJson } from "@/lib/use-api";
 import type { Me } from "@/lib/types";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -21,9 +21,8 @@ export function TopNav() {
   useEffect(() => {
     if (path === "/login") return;
     let live = true;
-    clientApi("/api/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((m) => live && setMe(m))
+    getJson("/api/me")
+      .then((r) => live && setMe(r.ok ? (r.data as Me) : null))
       .catch(() => {});
     return () => { live = false; };
   }, [path]);

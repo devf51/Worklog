@@ -6,7 +6,7 @@ import { forget, sharedGet } from "@/lib/shared-get";
 type Result = { status: number; ok: boolean; data: unknown };
 
 // Nav, guard and page all ask /api/me at once; they share that one request.
-const get = (path: string) =>
+export const getJson = (path: string) =>
   sharedGet<Result>(path, async () => {
     const r = await clientApi(path);
     return { status: r.status, ok: r.ok, data: r.ok ? await r.json() : null };
@@ -22,7 +22,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
     if (path === null) return;
     let live = true;
     setS((p) => ({ ...p, loading: true, error: false, notFound: false }));
-    get(path)
+    getJson(path)
       .then((r) => {
         if (!live) return;
         if (r.status === 404) return setS({ data: null, loading: false, error: false, notFound: true });

@@ -13,7 +13,7 @@ export function VersionHistory({ reportId, selectedId, onSelect }: { reportId: s
 
   if (error) return <p role="alert" className="font-body text-body-md text-on-card">โหลดประวัติเวอร์ชันไม่ได้ <button type="button" onClick={reload} className="underline">ลองใหม่</button></p>;
   if (loading || !data) return <p aria-busy="true" className="font-body text-body-md text-on-surface-variant">กำลังโหลด…</p>;
-  const versions = data.toSorted((a, b) => b.versionNo - a.versionNo);
+  const versions = [...data].sort((a, b) => b.versionNo - a.versionNo);
   return (
     <ol aria-label="ประวัติเวอร์ชันทั้งหมด (ใหม่ไปเก่า)" className="flex flex-col gap-gutter-sm">
       {versions.map((v) => (

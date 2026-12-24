@@ -128,3 +128,17 @@ test("ids that are not uuids never reach the API: ไม่พบ", async ({ pag
   await page.goto("/team/..%2F..%2Fhr");
   await expect(page.getByText("ไม่พบ", { exact: true })).toBeVisible();
 });
+
+test("while /api/me is slow, someone who is not a manager sees nothing of the manager page", async ({ page }) => {
+  await signIn(page, "lonely");
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/me", async (route) => { await held; await route.continue(); });
+  const team = page.waitForResponse("**/api/team");
+  await page.goto("/team");
+  await (await team).finished();
+  await page.waitForTimeout(500); // long enough for the page's own data to render
+  await expect(page.getByText("ยังไม่มีลูกทีม")).toBeHidden();
+  release();
+  await expect(page.getByText("ไม่พบ", { exact: true })).toBeVisible();
+});

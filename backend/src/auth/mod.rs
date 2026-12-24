@@ -52,26 +52,39 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| hash_password("dummy-password-for-timing"))
 }
 
+macro_rules! locked {
+    () => {
+        "COALESCE(login_failures.locked_until > now(), false)"
+    };
+}
+/// True when the old window or lock is over, so counting starts again.
+macro_rules! reset {
+    () => {
+        concat!(
+            "(NOT ", locked!(), " AND (COALESCE(login_failures.locked_until <= now(), false) ",
+            "OR login_failures.window_started_at <= now() - make_interval(mins => $3)))"
+        )
+    };
+}
+macro_rules! new_count {
+    () => {
+        concat!("CASE WHEN ", reset!(), " THEN 1 ELSE login_failures.count + 1 END")
+    };
+}
+const CLAIM_SQL: &str = concat!(
+    "INSERT INTO login_failures (email, count, window_started_at, locked_until) VALUES ($1, 1, now(), NULL) ",
+    "ON CONFLICT (email) DO UPDATE SET count = ", new_count!(), ", ",
+    "window_started_at = CASE WHEN ", reset!(), " THEN now() ELSE login_failures.window_started_at END, ",
+    "locked_until = CASE WHEN ", locked!(), " THEN login_failures.locked_until ",
+    "WHEN (", new_count!(), ") >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END ",
+    "RETURNING count"
+);
+
 /// Atomically claims one attempt for `key` with a single upsert and counts it; the key locks
 /// on the `max`-th attempt in a 15-minute window. Only attempts 1..=max of a window may verify the password
 /// (later ones, including while locked, keep counting but are refused). Success deletes the row.
 async fn claim_attempt(pool: &PgPool, email: &str, max: i32) -> Result<bool, AppError> {
-    let locked = "COALESCE(login_failures.locked_until > now(), false)";
-    let reset = format!(
-        "(NOT {locked} AND (COALESCE(login_failures.locked_until <= now(), false) \
-          OR login_failures.window_started_at <= now() - make_interval(mins => $3)))"
-    );
-    let new_count = format!("CASE WHEN {reset} THEN 1 ELSE login_failures.count + 1 END");
-    let sql = format!(
-        "INSERT INTO login_failures (email, count, window_started_at, locked_until) VALUES ($1, 1, now(), NULL) \
-         ON CONFLICT (email) DO UPDATE SET \
-           count = {new_count}, \
-           window_started_at = CASE WHEN {reset} THEN now() ELSE login_failures.window_started_at END, \
-           locked_until = CASE WHEN {locked} THEN login_failures.locked_until \
-                               WHEN ({new_count}) >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END \
-         RETURNING count"
-    );
-    let (count,): (i32,) = sqlx::query_as(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
+    let (count,): (i32,) = sqlx::query_as(CLAIM_SQL)
         .bind(email)
         .bind(max)
         .bind(LOCK_MINUTES)
@@ -209,6 +222,44 @@ mod tests {
         assert_eq!(allowed, 5);
     }
 
+    /// The attempt counter exists once `change_password` is under way; the pause covers the one query before the queue.
+    async fn wait_until_queued(pool: &PgPool, id: Uuid) {
+        let sql = "SELECT EXISTS (SELECT 1 FROM login_failures WHERE email = $1)";
+        while !sqlx::query_scalar::<_, bool>(sql).bind(format!("pw:{id}")).fetch_one(pool).await.unwrap() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn change_password_does_not_overwrite_a_hash_changed_while_it_was_queued(pool: PgPool) {
+        let (id,): (Uuid,) = sqlx::query_as("INSERT INTO users (email, name, password_hash, role) VALUES ('a@x.com', 'a', $1, 'employee') RETURNING id")
+            .bind(hash_password("current-password-1"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')")
+            .bind(id)
+            .bind(hash_token("t"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut permits = Vec::new();
+        while let Ok(p) = password::gate().try_acquire() {
+            permits.push(p);
+        }
+        let p = pool.clone();
+        let task = tokio::spawn(async move { change_password(&p, id, "current-password-1", "a-brand-new-password", "t").await });
+        wait_until_queued(&pool, id).await;
+        // An HR reset commits the new hash before it revokes the sessions.
+        sqlx::query("UPDATE users SET password_hash = 'reset-by-hr' WHERE id = $1").bind(id).execute(&pool).await.unwrap();
+        drop(permits);
+        let r = task.await.unwrap();
+        assert!(matches!(r, Err(AppError::WrongCurrent)), "{r:?}");
+        let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap();
+        assert_eq!(hash, "reset-by-hr");
+    }
+
     #[sqlx::test(migrations = "./migrations")]
     async fn change_password_holds_no_row_lock_while_argon2_is_queued(pool: PgPool) {
         let (id,): (Uuid,) = sqlx::query_as("INSERT INTO users (email, name, password_hash, role) VALUES ('a@x.com', 'a', $1, 'employee') RETURNING id")
@@ -228,7 +279,7 @@ mod tests {
         }
         let p = pool.clone();
         let task = tokio::spawn(async move { change_password(&p, id, "current-password-1", "a-brand-new-password", "t").await });
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await; // long enough to reach the Argon2 queue
+        wait_until_queued(&pool, id).await;
         let lock = sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE NOWAIT").bind(id).execute(&pool).await;
         drop(permits);
         task.await.unwrap().unwrap();
