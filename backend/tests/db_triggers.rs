@@ -60,3 +60,14 @@ async fn version_no_unique_per_report(pool: PgPool) {
         .bind(Uuid::new_v4()).bind(report).execute(&pool).await;
     assert!(r.is_err());
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn file_bytes_are_stored_uncompressed_so_chunks_are_cheap(pool: PgPool) {
+    let storage: String = sqlx::query_scalar(
+        "SELECT attstorage::text FROM pg_attribute WHERE attrelid = 'report_versions'::regclass AND attname = 'file_bytes'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(storage, "e"); // e = external: out of line, never compressed
+}

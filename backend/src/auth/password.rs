@@ -17,7 +17,7 @@ pub fn verify_password(plain: &str, phc: &str) -> bool {
 }
 
 /// At most a few Argon2 runs (~19 MiB each) at once, so a flood of logins queues here instead of starving the async workers.
-pub(crate) fn gate() -> &'static Semaphore {
+pub(super) fn gate() -> &'static Semaphore {
     static G: OnceLock<Semaphore> = OnceLock::new();
     G.get_or_init(|| Semaphore::new(std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4))))
 }

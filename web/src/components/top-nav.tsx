@@ -12,9 +12,9 @@ export function TopNav() {
   const path = usePathname();
   const [me, setMe] = useState<Me | null>(null);
   const [open, setOpen] = useState(false);
-  const [openPath, setOpenPath] = useState(path);
-  if (openPath !== path) { // close on navigation, during render rather than in an effect
-    setOpenPath(path);
+  const [lastPath, setLastPath] = useState(path);
+  if (lastPath !== path) { // close on navigation, during render rather than in an effect
+    setLastPath(path);
     setOpen(false);
   }
 

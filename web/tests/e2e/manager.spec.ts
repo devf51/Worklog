@@ -142,3 +142,14 @@ test("while /api/me is slow, someone who is not a manager sees nothing of the ma
   release();
   await expect(page.getByText("ไม่พบ", { exact: true })).toBeVisible();
 });
+
+test("the result message is visible while /api/me is still pending", async ({ page }) => {
+  await signIn(page, "manager");
+  await page.evaluate(() => sessionStorage.setItem("flash", "ยืนยันรายงานแล้ว"));
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/me", async (route) => { await held; await route.continue(); });
+  await page.goto("/reviews");
+  await expect(page.getByText("ยืนยันรายงานแล้ว")).toBeVisible();
+  release();
+});

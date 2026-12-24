@@ -8,11 +8,13 @@ import { ReportCard, card, primaryBtn } from "@/components/report-card";
 
 export type TeamMember = { id: string; name: string; pendingCount: number };
 
+const reportsPath = (personId: string) => `/api/team/${personId}/reports`;
+
 /** Team list on the left, the selected member's read-only portfolio on the right (first member when none is chosen). */
 export function TeamView({ personId }: { personId?: string }) {
   const team = useApi<TeamMember[]>("/api/team");
   // With a personId in the URL the portfolio does not need the team list first, so both requests go out together.
-  const early = useApi<ReportRow[]>(personId && isUuid(personId) ? `/api/team/${personId}/reports` : null);
+  const prefetched = useApi<ReportRow[]>(personId && isUuid(personId) ? reportsPath(personId) : null);
   if (team.loading) return <Skeleton rows={3} />;
   if (team.error || !team.data) return <ErrorState message={LOAD_ERROR} onRetry={team.reload} />;
   if (team.data.length === 0) {
@@ -43,15 +45,15 @@ export function TeamView({ personId }: { personId?: string }) {
           ))}
         </ul>
       </section>
-      <Portfolio person={team.data.find((m) => m.id === selected)} personId={selected} early={personId === selected ? early : null} />
+      <Portfolio person={team.data.find((m) => m.id === selected)} personId={selected} prefetched={personId === selected ? prefetched : null} />
     </div>
   );
 }
 
-function Portfolio({ person, personId, early }: { person?: TeamMember; personId: string; early: ApiState<ReportRow[]> | null }) {
+function Portfolio({ person, personId, prefetched }: { person?: TeamMember; personId: string; prefetched: ApiState<ReportRow[]> | null }) {
   const valid = isUuid(personId);
-  const own = useApi<ReportRow[]>(!early && valid && person ? `/api/team/${personId}/reports` : null);
-  const reports = early ?? own;
+  const own = useApi<ReportRow[]>(!prefetched && valid && person ? reportsPath(personId) : null);
+  const reports = prefetched ?? own;
   if (!valid || !person || reports.notFound) return <NotFoundState message="ไม่พบข้อมูลหรือลูกทีมที่คุณต้องการ" />;
   if (reports.loading) return <Skeleton rows={2} />;
   if (reports.error || !reports.data) return <ErrorState message={LOAD_ERROR} onRetry={reports.reload} />;

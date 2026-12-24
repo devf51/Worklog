@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Sarabun, JetBrains_Mono } from "next/font/google";
 import { TopNav } from "@/components/top-nav";
+import { ICON_NAMES } from "@/lib/icons";
 import "./globals.css";
 
 const sarabun = Sarabun({ variable: "--font-sarabun", subsets: ["thai", "latin"], weight: ["400", "500", "600", "700"] });
@@ -22,7 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+          href={`https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&icon_names=${ICON_NAMES.join(",")}&display=block`}
         />
       </head>
       <body className="min-h-screen flex flex-col bg-background text-on-background font-body antialiased">

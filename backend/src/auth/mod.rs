@@ -52,31 +52,31 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| hash_password("dummy-password-for-timing"))
 }
 
-macro_rules! locked {
+macro_rules! claim_locked {
     () => {
         "COALESCE(login_failures.locked_until > now(), false)"
     };
 }
 /// True when the old window or lock is over, so counting starts again.
-macro_rules! reset {
+macro_rules! claim_reset {
     () => {
         concat!(
-            "(NOT ", locked!(), " AND (COALESCE(login_failures.locked_until <= now(), false) ",
+            "(NOT ", claim_locked!(), " AND (COALESCE(login_failures.locked_until <= now(), false) ",
             "OR login_failures.window_started_at <= now() - make_interval(mins => $3)))"
         )
     };
 }
-macro_rules! new_count {
+macro_rules! claim_new_count {
     () => {
-        concat!("CASE WHEN ", reset!(), " THEN 1 ELSE login_failures.count + 1 END")
+        concat!("CASE WHEN ", claim_reset!(), " THEN 1 ELSE login_failures.count + 1 END")
     };
 }
 const CLAIM_SQL: &str = concat!(
     "INSERT INTO login_failures (email, count, window_started_at, locked_until) VALUES ($1, 1, now(), NULL) ",
-    "ON CONFLICT (email) DO UPDATE SET count = ", new_count!(), ", ",
-    "window_started_at = CASE WHEN ", reset!(), " THEN now() ELSE login_failures.window_started_at END, ",
-    "locked_until = CASE WHEN ", locked!(), " THEN login_failures.locked_until ",
-    "WHEN (", new_count!(), ") >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END ",
+    "ON CONFLICT (email) DO UPDATE SET count = ", claim_new_count!(), ", ",
+    "window_started_at = CASE WHEN ", claim_reset!(), " THEN now() ELSE login_failures.window_started_at END, ",
+    "locked_until = CASE WHEN ", claim_locked!(), " THEN login_failures.locked_until ",
+    "WHEN (", claim_new_count!(), ") >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END ",
     "RETURNING count"
 );
 
@@ -222,6 +222,9 @@ mod tests {
         assert_eq!(allowed, 5);
     }
 
+    /// The Argon2 gate is process-wide: only one test may drain it at a time.
+    static GATE_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// The attempt counter exists once `change_password` is under way; the pause covers the one query before the queue.
     async fn wait_until_queued(pool: &PgPool, id: Uuid) {
         let sql = "SELECT EXISTS (SELECT 1 FROM login_failures WHERE email = $1)";
@@ -244,6 +247,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let _gate = GATE_TESTS.lock().await;
         let mut permits = Vec::new();
         while let Ok(p) = password::gate().try_acquire() {
             permits.push(p);
@@ -258,6 +262,9 @@ mod tests {
         assert!(matches!(r, Err(AppError::WrongCurrent)), "{r:?}");
         let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap();
         assert_eq!(hash, "reset-by-hr");
+        // The counter is cleared only after `current` verified, so this proves the old hash was read and the later check refused.
+        let counters: i64 = sqlx::query_scalar("SELECT count(*) FROM login_failures").fetch_one(&pool).await.unwrap();
+        assert_eq!(counters, 0);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -273,6 +280,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let _gate = GATE_TESTS.lock().await;
         let mut permits = Vec::new();
         while let Ok(p) = password::gate().try_acquire() {
             permits.push(p);

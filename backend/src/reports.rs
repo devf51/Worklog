@@ -105,7 +105,7 @@ async fn check_quota(c: &mut PgConnection, owner: Uuid, incoming: usize) -> Resu
 }
 
 async fn insert_version(c: &mut PgConnection, report_id: Uuid, no: i32, name: &str, bytes: &[u8]) -> Result<Uuid, AppError> {
-    let sha = crate::sha256_hex(bytes);
+    let sha = crate::hash::sha256_hex(bytes);
     let (id,): (Uuid,) = sqlx::query_as(
         "INSERT INTO report_versions (report_id, version_no, file_name, file_bytes, sha256, status) \
          VALUES ($1, $2, $3, $4, $5, 'pending') RETURNING id",
@@ -384,8 +384,6 @@ pub async fn get_file(pool: &PgPool, actor: &Actor, version_id: Uuid) -> Result<
 
 /// Up to `FILE_CHUNK` bytes from `offset`. Call only after `get_file` allowed it. Chunks cannot disagree:
 /// a stored file is never changed or deleted (triggers in 0001_init.sql).
-/// shortcut: a file Postgres compressed is re-inflated from its start for every chunk; PDFs rarely compress,
-/// set `file_bytes` STORAGE EXTERNAL in a migration if downloads get slow.
 pub async fn file_chunk(pool: &PgPool, version_id: Uuid, offset: i64) -> Result<Vec<u8>, AppError> {
     Ok(sqlx::query_scalar("SELECT substring(file_bytes FROM $2 FOR $3) FROM report_versions WHERE id = $1")
         .bind(version_id)
