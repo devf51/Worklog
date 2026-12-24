@@ -3,12 +3,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { daysSince, formatThaiDate } from "@/lib/thai-date";
 import { useApi } from "@/lib/use-api";
+import type { PendingRow } from "@/lib/types";
 import { EmptyState, ErrorState, LOAD_ERROR, Skeleton } from "@/components/states";
 import { ManagerOnly } from "@/components/guards";
 import { card } from "@/components/report-card";
 import { Toast } from "@/components/toast";
-
-export type PendingRow = { versionId: string; reportId: string; ownerId: string; ownerName: string; versionNo: number; fileName: string; uploadedAt: string; previousRejection: string | null };
 
 /** Result message left by the review page just before it navigated here. */
 export function takeFlash(): string | null {

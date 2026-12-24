@@ -40,7 +40,7 @@ function Users() {
   const params = new URLSearchParams();
   if (dept) params.set("departmentId", dept);
   if (inactive) params.set("includeInactive", "true");
-  const list = useApi<UserRow[]>(`/api/hr/users?${params}`);
+  const list = useApi<UserRow[]>(`/api/hr/users${params.size ? `?${params}` : ""}`);
   const everyone = useApi<UserRow[]>("/api/hr/users"); // active people, for the manager choices whatever the filter is
   const depts = useApi<Department[]>("/api/hr/departments");
   const me = useApi<Me>("/api/me");
