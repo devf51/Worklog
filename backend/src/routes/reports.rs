@@ -1,7 +1,7 @@
-use crate::{auth::CurrentUser, error::AppError, pdf::content_disposition, reports, state::AppState};
+use crate::{auth::CurrentUser, error::AppError, pdf::{content_disposition, MAX_PDF_BYTES}, reports, state::AppState};
 use axum::{
     body::{Body, Bytes},
-    extract::{multipart::Multipart, Path, Query, State},
+    extract::{multipart::Multipart, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -12,11 +12,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+/// 20 MB file limit + 64 KB multipart overhead.
+const UPLOAD_LIMIT: usize = MAX_PDF_BYTES + 64 * 1024;
+
 pub fn router() -> Router<AppState> {
+    let upload = DefaultBodyLimit::max(UPLOAD_LIMIT);
     Router::new()
         .route("/api/reports/mine", get(mine))
-        .route("/api/reports", post(create))
-        .route("/api/reports/{id}/versions", get(versions).post(add_version))
+        .route("/api/reports", post(create).layer(upload))
+        .route("/api/reports/{id}/versions", get(versions).post(add_version).layer(upload))
         .route("/api/versions/{id}/withdraw", post(withdraw))
         .route("/api/versions/{id}/file", get(file))
 }

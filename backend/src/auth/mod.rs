@@ -106,14 +106,23 @@ pub async fn purge_stale_failures(pool: &PgPool) -> Result<(), AppError> {
     Ok(())
 }
 
+pub async fn purge_expired_sessions(pool: &PgPool) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM sessions WHERE expires_at <= now()").execute(pool).await?;
+    Ok(())
+}
+
 async fn purge_occasionally(pool: &PgPool) {
     static LAST: AtomicI64 = AtomicI64::new(0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let last = LAST.load(Ordering::Relaxed);
     if now - last >= 60 && LAST.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
-        && let Err(e) = purge_stale_failures(pool).await
     {
-        tracing::warn!("purge login_failures: {e}");
+        if let Err(e) = purge_stale_failures(pool).await {
+            tracing::warn!("purge login_failures: {e}");
+        }
+        if let Err(e) = purge_expired_sessions(pool).await {
+            tracing::warn!("purge sessions: {e}");
+        }
     }
 }
 
@@ -292,5 +301,44 @@ mod tests {
         drop(permits);
         task.await.unwrap().unwrap();
         assert!(lock.is_ok(), "user row was locked while waiting for Argon2: {lock:?}");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn hr_create_and_reset_hold_no_lock_while_argon2_is_queued(pool: PgPool) {
+        let (id,): (Uuid,) = sqlx::query_as("INSERT INTO users (email, name, password_hash, role) VALUES ('a@x.com', 'a', 'x', 'employee') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let _gate = GATE_TESTS.lock().await;
+        let mut permits = Vec::new();
+        while let Ok(p) = password::gate().try_acquire() {
+            permits.push(p);
+        }
+        let p = pool.clone();
+        // Renaming and resetting in one request: the row update must not be locked while the hash is queued.
+        let task = tokio::spawn(async move {
+            let patch = crate::directory::UserPatch { name: Some("b".into()), ..Default::default() };
+            crate::directory::patch_user(&p, id, id, patch, None, true).await.map(|_| ())
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let lock = sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE NOWAIT").bind(id).execute(&pool).await;
+        drop(permits);
+        task.await.unwrap().unwrap();
+        assert!(lock.is_ok(), "user row was locked while waiting for Argon2: {lock:?}");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn purge_removes_expired_sessions_only(pool: PgPool) {
+        sqlx::query(
+            "WITH u AS (INSERT INTO users (email, name, password_hash, role) VALUES ('a@x.com', 'a', 'x', 'employee') RETURNING id) \
+             INSERT INTO sessions (user_id, token_hash, expires_at) \
+             SELECT id, t, now() + d::interval FROM u, (VALUES ('old', '-1 hour'), ('live', '1 hour')) AS s(t, d)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        purge_expired_sessions(&pool).await.unwrap();
+        let left: Vec<String> = sqlx::query_scalar("SELECT token_hash FROM sessions").fetch_all(&pool).await.unwrap();
+        assert_eq!(left, ["live"]);
     }
 }

@@ -87,13 +87,23 @@ async fn audit(tx: &mut Transaction<'_, Postgres>, actor: Uuid, action: &str, de
     Ok(())
 }
 
-fn clean(s: &str, what: &str) -> Result<String, AppError> {
+/// Both limits are also CHECKs in 0004_hardening.sql.
+const MAX_NAME_CHARS: usize = 200;
+const MAX_EMAIL_CHARS: usize = 254;
+
+fn clean(s: &str, what: &str, max: usize) -> Result<String, AppError> {
     let s = s.trim();
-    if s.is_empty() { Err(AppError::Invalid(format!("{what} is empty"))) } else { Ok(s.into()) }
+    if s.is_empty() {
+        Err(AppError::Invalid(format!("{what} is empty")))
+    } else if s.chars().count() > max {
+        Err(AppError::Invalid(format!("{what} is too long")))
+    } else {
+        Ok(s.into())
+    }
 }
 
 fn clean_email(s: &str) -> Result<String, AppError> {
-    let e = clean(s, "email")?.to_lowercase();
+    let e = clean(s, "email", MAX_EMAIL_CHARS)?.to_lowercase();
     if e.contains('@') { Ok(e) } else { Err(AppError::Invalid("email".into())) }
 }
 
@@ -102,8 +112,8 @@ fn role_str(r: Role) -> &'static str {
 }
 
 pub async fn create_user(pool: &PgPool, actor: Uuid, u: NewUser) -> Result<(Uuid, String), AppError> {
-    let (email, name) = (clean_email(&u.email)?, clean(&u.name, "name")?);
-    let pw = temp_password();
+    let (email, name) = (clean_email(&u.email)?, clean(&u.name, "name", MAX_NAME_CHARS)?);
+    let (pw, hash) = new_temp_password().await; // before the transaction: Argon2 queues
     let mut tx = pool.begin().await?;
     if u.manager_id.is_some() {
         lock_managers(&mut tx).await?;
@@ -114,7 +124,7 @@ pub async fn create_user(pool: &PgPool, actor: Uuid, u: NewUser) -> Result<(Uuid
     )
     .bind(&email)
     .bind(name)
-    .bind(hash_blocking(pw.clone()).await)
+    .bind(hash)
     .bind(role_str(u.role))
     .bind(u.department_id)
     .bind(u.manager_id)
@@ -139,7 +149,7 @@ async fn update_user_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uui
         return Err(AppError::SelfDemote);
     }
     let email = p.email.as_deref().map(clean_email).transpose()?;
-    let name = p.name.as_deref().map(|n| clean(n, "name")).transpose()?;
+    let name = p.name.as_deref().map(|n| clean(n, "name", MAX_NAME_CHARS)).transpose()?;
     if let Some(Some(m)) = p.manager_id {
         lock_managers(tx).await?;
         // Walk up from the new manager; reaching `id` means the chain would loop back.
@@ -195,11 +205,16 @@ async fn set_active_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid
     Ok(n)
 }
 
-async fn reset_password_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) -> Result<String, AppError> {
+async fn new_temp_password() -> (String, String) {
     let pw = temp_password();
+    let hash = hash_blocking(pw.clone()).await;
+    (pw, hash)
+}
+
+async fn reset_password_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid, hash: String) -> Result<(), AppError> {
     let res = sqlx::query("UPDATE users SET password_hash = $2, must_change_password = true WHERE id = $1")
         .bind(id)
-        .bind(hash_blocking(pw.clone()).await)
+        .bind(hash)
         .execute(&mut **tx)
         .await?;
     if res.rows_affected() == 0 {
@@ -211,8 +226,7 @@ async fn reset_password_tx(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: 
         .bind(format!("pw:{id}"))
         .execute(&mut **tx)
         .await?;
-    audit(tx, actor, "user.reset_password", serde_json::json!({ "userId": id })).await?;
-    Ok(pw)
+    audit(tx, actor, "user.reset_password", serde_json::json!({ "userId": id })).await
 }
 
 #[derive(Default)]
@@ -221,8 +235,9 @@ pub struct PatchOutcome {
     pub temp_password: Option<String>,
 }
 
-/// All-or-nothing: every change runs in one transaction; sessions are revoked only after commit.
+/// All-or-nothing: every change, including ending the sessions, runs in one transaction.
 pub async fn patch_user(pool: &PgPool, actor: Uuid, id: Uuid, p: UserPatch, active: Option<bool>, reset: bool) -> Result<PatchOutcome, AppError> {
+    let new_password = if reset { Some(new_temp_password().await) } else { None };
     let mut tx = pool.begin().await?;
     let mut out = PatchOutcome::default();
     if !p.is_empty() {
@@ -231,13 +246,14 @@ pub async fn patch_user(pool: &PgPool, actor: Uuid, id: Uuid, p: UserPatch, acti
     if let Some(a) = active {
         out.subordinate_count = Some(set_active_tx(&mut tx, actor, id, a).await?);
     }
-    if reset {
-        out.temp_password = Some(reset_password_tx(&mut tx, actor, id).await?);
+    if let Some((pw, hash)) = new_password {
+        reset_password_tx(&mut tx, actor, id, hash).await?;
+        out.temp_password = Some(pw);
+    }
+    if active == Some(false) || reset {
+        revoke_all_sessions(&mut *tx, id, None).await?;
     }
     tx.commit().await?;
-    if active == Some(false) || reset {
-        revoke_all_sessions(pool, id, None).await?;
-    }
     Ok(out)
 }
 
@@ -269,7 +285,7 @@ pub async fn list_subordinates(pool: &PgPool, manager_id: Uuid) -> Result<Vec<Us
 }
 
 pub async fn create_department(pool: &PgPool, actor: Uuid, name: &str) -> Result<Uuid, AppError> {
-    let name = clean(name, "name")?;
+    let name = clean(name, "name", MAX_NAME_CHARS)?;
     let mut tx = pool.begin().await?;
     let (id,): (Uuid,) = sqlx::query_as("INSERT INTO departments (name) VALUES ($1) RETURNING id")
         .bind(&name)
@@ -282,7 +298,7 @@ pub async fn create_department(pool: &PgPool, actor: Uuid, name: &str) -> Result
 }
 
 pub async fn rename_department(pool: &PgPool, actor: Uuid, id: Uuid, name: &str) -> Result<(), AppError> {
-    let name = clean(name, "name")?;
+    let name = clean(name, "name", MAX_NAME_CHARS)?;
     let mut tx = pool.begin().await?;
     let res = sqlx::query("UPDATE departments SET name = $2 WHERE id = $1")
         .bind(id)

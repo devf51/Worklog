@@ -31,6 +31,14 @@ cd web && npm install && npm run dev      # http://localhost:3000
 ล็อกอินด้วย HR ที่สร้าง ระบบบังคับเปลี่ยนรหัสผ่านก่อนใช้งาน แล้วเพิ่มพนักงานและกำหนดหัวหน้าที่หน้า "จัดการพนักงาน"
 ตั้ง `COOKIE_SECURE=true` เมื่อใช้ผ่าน HTTPS
 
+### เครื่องใช้งานจริง
+
+ตัวอย่างข้างบนใช้สำหรับพัฒนาเท่านั้น (superuser และ `--auth=trust` ไม่ถามรหัสผ่าน) บนเครื่องจริง:
+
+1. ตั้ง `pg_hba.conf` เป็น `scram-sha-256`
+2. รันหลังบ้านหนึ่งครั้งด้วยเจ้าของฐานข้อมูลเพื่อให้ migration ทำงาน แล้วรัน `psql -d worklog -f backend/deploy/app_role.sql` และ `\password worklog_app`
+3. ตั้ง `DATABASE_URL` เป็น `worklog_app` และ `MIGRATION_DATABASE_URL` เป็นเจ้าของฐานข้อมูล แอปจะแก้หรือล้างประวัติ audit และหลักฐานไม่ได้
+
 ## เทสต์
 
 ```bash

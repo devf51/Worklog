@@ -21,8 +21,13 @@ use axum::{
 };
 use state::AppState;
 
-/// 20 MB file limit + 64 KB multipart overhead.
-const BODY_LIMIT: usize = 20 * 1024 * 1024 + 64 * 1024;
+/// Every request but the two uploads (those raise it in routes/reports.rs).
+const BODY_LIMIT: usize = 64 * 1024;
+
+/// How the app (not the migrations) connects: no single statement may run for ever.
+pub fn app_connect_options(options: sqlx::postgres::PgConnectOptions) -> sqlx::postgres::PgConnectOptions {
+    options.options([("statement_timeout", "30s")])
+}
 
 pub fn app(state: AppState) -> Router {
     Router::new()

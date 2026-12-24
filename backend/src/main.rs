@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use worklog_backend::{app, config::Config, state::AppState};
+use worklog_backend::{app, app_connect_options, config::Config, state::AppState};
 
 #[tokio::main]
 async fn main() {
@@ -7,8 +7,12 @@ async fn main() {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let config = Config::from_env().unwrap_or_else(|e| panic!("config: {e}"));
-    let pool = sqlx::PgPool::connect(&config.database_url).await.expect("connect database");
-    sqlx::migrate!("./migrations").run(&pool).await.expect("run migrations");
+    let owner_url = config.migration_database_url.as_deref().unwrap_or(&config.database_url);
+    let owner = sqlx::PgPool::connect(owner_url).await.expect("connect database");
+    sqlx::migrate!("./migrations").run(&owner).await.expect("run migrations");
+    owner.close().await;
+    let options = app_connect_options(config.database_url.parse().expect("DATABASE_URL"));
+    let pool = sqlx::PgPool::connect_with(options).await.expect("connect database");
     let listener = tokio::net::TcpListener::bind(config.bind_addr).await.expect("bind");
     tracing::info!("listening on {}", config.bind_addr);
     let app = app(AppState { pool, config: Arc::new(config) });

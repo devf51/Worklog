@@ -12,6 +12,8 @@ use sqlx::{PgConnection, PgPool};
 pub const MAX_VERSIONS_PER_OWNER: usize = 100;
 pub const MAX_BYTES_PER_OWNER: usize = 100 * 1024 * 1024;
 const MAX_COMMENT_CHARS: usize = 2000;
+/// Longer names make the download header too big for clients; also a CHECK in 0004_hardening.sql.
+const MAX_FILE_NAME_CHARS: usize = 255;
 use uuid::Uuid;
 
 /// Version columns without file_bytes; `$tail` continues the SELECT (must join `v` and `rv`).
@@ -120,11 +122,18 @@ async fn insert_version(c: &mut PgConnection, report_id: Uuid, no: i32, name: &s
     Ok(id)
 }
 
+fn check_file(name: &str, bytes: &[u8]) -> Result<(), AppError> {
+    if name.chars().count() > MAX_FILE_NAME_CHARS {
+        return Err(AppError::NameTooLong);
+    }
+    check_pdf(bytes)
+}
+
 pub async fn upload(pool: &PgPool, actor: &Actor, file_name: &str, bytes: &[u8]) -> Result<(Uuid, Uuid), AppError> {
     if !can(actor, Action::ReportCreate, &Target::default()) {
         return Err(AppError::NotFound);
     }
-    check_pdf(bytes)?;
+    check_file(file_name, bytes)?;
     let mut tx = pool.begin().await?;
     check_quota(&mut tx, actor.id, bytes.len()).await?;
     let (report,): (Uuid,) = sqlx::query_as("INSERT INTO reports (owner_id) VALUES ($1) RETURNING id")
@@ -147,7 +156,7 @@ pub async fn add_version(pool: &PgPool, actor: &Actor, report_id: Uuid, file_nam
     if owner.is_none() || !can(actor, Action::VersionAdd, &target) {
         return Err(AppError::NotFound);
     }
-    check_pdf(bytes)?;
+    check_file(file_name, bytes)?;
     check_quota(&mut tx, actor.id, bytes.len()).await?;
     let old: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE report_versions SET status = 'withdrawn' WHERE report_id = $1 AND status = 'pending' RETURNING id",

@@ -16,6 +16,7 @@ pub const PASSWORD: &str = "correct-horse-battery";
 pub fn test_state(pool: PgPool) -> AppState {
     let config = Config {
         database_url: String::new(),
+        migration_database_url: None,
         bind_addr: "127.0.0.1:8080".parse().unwrap(),
         app_origin: ORIGIN.into(),
         cookie_secure: false,

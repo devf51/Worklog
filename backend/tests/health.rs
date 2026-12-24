@@ -8,6 +8,7 @@ use worklog_backend::{app, config::Config, state::AppState};
 async fn health_ok(pool: PgPool) {
     let config = Config {
         database_url: String::new(),
+        migration_database_url: None,
         bind_addr: "127.0.0.1:8080".parse().unwrap(),
         app_origin: "http://localhost:3000".into(),
         cookie_secure: false,
