@@ -97,10 +97,10 @@ async fn purge_occasionally(pool: &PgPool) {
     static LAST: AtomicI64 = AtomicI64::new(0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let last = LAST.load(Ordering::Relaxed);
-    if now - last >= 60 && LAST.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
-        if let Err(e) = purge_stale_failures(pool).await {
-            tracing::warn!("purge login_failures: {e}");
-        }
+    if now - last >= 60 && LAST.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+        && let Err(e) = purge_stale_failures(pool).await
+    {
+        tracing::warn!("purge login_failures: {e}");
     }
 }
 
