@@ -96,8 +96,8 @@ pub async fn purge_stale_failures(pool: &PgPool) -> Result<(), AppError> {
 async fn purge_occasionally(pool: &PgPool) {
     static LAST: AtomicI64 = AtomicI64::new(0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    if now - LAST.load(Ordering::Relaxed) >= 60 {
-        LAST.store(now, Ordering::Relaxed);
+    let last = LAST.load(Ordering::Relaxed);
+    if now - last >= 60 && LAST.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
         if let Err(e) = purge_stale_failures(pool).await {
             tracing::warn!("purge login_failures: {e}");
         }
@@ -150,9 +150,22 @@ pub async fn change_password(
     if !claim_attempt(pool, &key, MAX_FAILURES).await? {
         return Err(AppError::TooManyAttempts);
     }
+    // Argon2 (and its queue) runs before the transaction, so no pool connection or row lock waits on it.
+    let (hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1").bind(user_id).fetch_one(pool).await?;
+    if !verify_blocking(current.to_string(), hash.clone()).await {
+        return Err(AppError::WrongCurrent);
+    }
+    sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&key).execute(pool).await?; // stays reset even if the new password is rejected below
+    if next.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(AppError::PasswordTooShort);
+    }
+    if next == current {
+        return Err(AppError::SameAsOld);
+    }
+    let new_hash = hash_blocking(next.to_string()).await;
     // The row lock serialises this with an HR reset: whichever commits second sees the other's hash and sessions.
     let mut tx = pool.begin().await?;
-    let (hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1 FOR UPDATE")
+    let (locked_hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1 FOR UPDATE")
         .bind(user_id)
         .fetch_one(&mut *tx)
         .await?;
@@ -164,19 +177,12 @@ pub async fn change_password(
     if !alive {
         return Err(AppError::Unauthenticated); // revoked (e.g. by an HR reset) after this request was authenticated
     }
-    if !verify_blocking(current.to_string(), hash).await {
-        return Err(AppError::WrongCurrent);
-    }
-    sqlx::query("DELETE FROM login_failures WHERE email = $1").bind(&key).execute(pool).await?; // outside the tx: stays reset even if the new password is rejected below
-    if next.chars().count() < MIN_PASSWORD_CHARS {
-        return Err(AppError::PasswordTooShort);
-    }
-    if next == current {
-        return Err(AppError::SameAsOld);
+    if locked_hash != hash {
+        return Err(AppError::WrongCurrent); // changed while we were hashing: `current` was checked against a stale hash
     }
     sqlx::query("UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1")
         .bind(user_id)
-        .bind(hash_blocking(next.to_string()).await)
+        .bind(new_hash)
         .execute(&mut *tx)
         .await?;
     revoke_all_sessions(&mut *tx, user_id, Some(keep_token)).await?;
@@ -201,5 +207,31 @@ mod tests {
             allowed += t.await.unwrap() as usize;
         }
         assert_eq!(allowed, 5);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn change_password_holds_no_row_lock_while_argon2_is_queued(pool: PgPool) {
+        let (id,): (Uuid,) = sqlx::query_as("INSERT INTO users (email, name, password_hash, role) VALUES ('a@x.com', 'a', $1, 'employee') RETURNING id")
+            .bind(hash_password("current-password-1"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')")
+            .bind(id)
+            .bind(hash_token("t"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut permits = Vec::new();
+        while let Ok(p) = password::gate().try_acquire() {
+            permits.push(p);
+        }
+        let p = pool.clone();
+        let task = tokio::spawn(async move { change_password(&p, id, "current-password-1", "a-brand-new-password", "t").await });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await; // long enough to reach the Argon2 queue
+        let lock = sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE NOWAIT").bind(id).execute(&pool).await;
+        drop(permits);
+        task.await.unwrap().unwrap();
+        assert!(lock.is_ok(), "user row was locked while waiting for Argon2: {lock:?}");
     }
 }

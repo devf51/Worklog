@@ -6,7 +6,6 @@ use crate::{
     pdf::check_pdf,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
 
 /// Per owner, counting every stored version (versions are never deleted).
@@ -98,14 +97,15 @@ async fn check_quota(c: &mut PgConnection, owner: Uuid, incoming: usize) -> Resu
     .bind(owner)
     .fetch_one(&mut *c)
     .await?;
-    if n as usize >= MAX_VERSIONS_PER_OWNER || bytes as usize + incoming > MAX_BYTES_PER_OWNER {
+    let (n, bytes) = (usize::try_from(n).unwrap_or(usize::MAX), usize::try_from(bytes).unwrap_or(usize::MAX));
+    if n >= MAX_VERSIONS_PER_OWNER || bytes.saturating_add(incoming) > MAX_BYTES_PER_OWNER {
         return Err(AppError::QuotaExceeded);
     }
     Ok(())
 }
 
 async fn insert_version(c: &mut PgConnection, report_id: Uuid, no: i32, name: &str, bytes: &[u8]) -> Result<Uuid, AppError> {
-    let sha: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let sha = crate::sha256_hex(bytes);
     let (id,): (Uuid,) = sqlx::query_as(
         "INSERT INTO report_versions (report_id, version_no, file_name, file_bytes, sha256, status) \
          VALUES ($1, $2, $3, $4, $5, 'pending') RETURNING id",
@@ -184,15 +184,19 @@ async fn version_target(c: &mut PgConnection, version_id: Uuid, lock: bool) -> R
     Ok(Target { owner_id: Some(owner), owner_manager_id: manager, status: Some(status), member_manager_id: None })
 }
 
-/// Shared by withdraw/confirm/reject: permission check, then an atomic pending -> `new_status` update.
-async fn transition(
-    pool: &PgPool,
-    actor: &Actor,
-    version_id: Uuid,
-    action: Action,
-    new_status: &str,
-    comment: Option<&str>,
-) -> Result<(), AppError> {
+enum Decision<'a> {
+    Withdraw,
+    Confirm,
+    Reject(&'a str),
+}
+
+/// Shared by withdraw/confirm/reject: permission check, then an atomic pending -> new status update.
+async fn transition(pool: &PgPool, actor: &Actor, version_id: Uuid, decision: Decision<'_>) -> Result<(), AppError> {
+    let (action, status, audit_name, comment) = match decision {
+        Decision::Withdraw => (Action::VersionWithdraw, "withdrawn", "withdraw", None),
+        Decision::Confirm => (Action::VersionReview, "confirmed", "confirm", None),
+        Decision::Reject(c) => (Action::VersionReview, "rejected", "reject", Some(c)),
+    };
     let mut tx = pool.begin().await?;
     let mut target = version_target(&mut tx, version_id, true).await?;
     if action == Action::VersionReview {
@@ -201,8 +205,8 @@ async fn transition(
     if !can(actor, action, &target) {
         return Err(AppError::NotFound);
     }
-    if action == Action::VersionReview && new_status == "rejected" {
-        match comment.map_or(0, |c| c.chars().count()) {
+    if let Some(c) = comment {
+        match c.chars().count() {
             n if n < 10 => return Err(AppError::CommentTooShort),
             n if n > MAX_COMMENT_CHARS => return Err(AppError::CommentTooLong),
             _ => {}
@@ -215,7 +219,7 @@ async fn transition(
          WHERE id = $1 AND status = 'pending'",
     )
     .bind(version_id)
-    .bind(new_status)
+    .bind(status)
     .bind(reviewer)
     .bind(comment)
     .execute(&mut *tx)
@@ -224,26 +228,21 @@ async fn transition(
     if n == 0 {
         return Err(AppError::NotPending);
     }
-    let name = match new_status {
-        "confirmed" => "confirm",
-        "rejected" => "reject",
-        _ => "withdraw",
-    };
-    audit(&mut tx, actor, name, version_id, None).await?;
+    audit(&mut tx, actor, audit_name, version_id, None).await?;
     tx.commit().await?;
     Ok(())
 }
 
 pub async fn withdraw(pool: &PgPool, actor: &Actor, version_id: Uuid) -> Result<(), AppError> {
-    transition(pool, actor, version_id, Action::VersionWithdraw, "withdrawn", None).await
+    transition(pool, actor, version_id, Decision::Withdraw).await
 }
 
 pub async fn confirm(pool: &PgPool, actor: &Actor, version_id: Uuid) -> Result<(), AppError> {
-    transition(pool, actor, version_id, Action::VersionReview, "confirmed", None).await
+    transition(pool, actor, version_id, Decision::Confirm).await
 }
 
 pub async fn reject(pool: &PgPool, actor: &Actor, version_id: Uuid, comment: &str) -> Result<(), AppError> {
-    transition(pool, actor, version_id, Action::VersionReview, "rejected", Some(comment.trim())).await
+    transition(pool, actor, version_id, Decision::Reject(comment.trim())).await
 }
 
 /// All of `owner_id`'s reports (HR: only their confirmed versions), newest activity first.

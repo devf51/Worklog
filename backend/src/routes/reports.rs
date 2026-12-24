@@ -1,5 +1,6 @@
 use crate::{auth::CurrentUser, error::AppError, pdf::content_disposition, reports, state::AppState};
 use axum::{
+    body::Bytes,
     extract::{multipart::Multipart, Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
@@ -20,14 +21,14 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Reads the `file` field; an over-limit body surfaces here as a 413 multipart error.
-async fn read_file(mut mp: Multipart) -> Result<(String, Vec<u8>), AppError> {
+async fn read_file(mut mp: Multipart) -> Result<(String, Bytes), AppError> {
     let bad = |e: axum::extract::multipart::MultipartError| {
         if e.status() == StatusCode::PAYLOAD_TOO_LARGE { AppError::TooLarge } else { AppError::Invalid("multipart".into()) }
     };
     while let Some(field) = mp.next_field().await.map_err(bad)? {
         if field.name() == Some("file") {
             let name = field.file_name().unwrap_or("report.pdf").to_string();
-            return Ok((name, field.bytes().await.map_err(bad)?.to_vec()));
+            return Ok((name, field.bytes().await.map_err(bad)?));
         }
     }
     Err(AppError::Invalid("missing file".into()))

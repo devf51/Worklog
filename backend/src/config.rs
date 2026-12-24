@@ -1,6 +1,6 @@
 use std::{env, net::SocketAddr};
 
-#[derive(Debug, Clone)]
+#[derive(Clone)] // no Debug: database_url may hold a password
 pub struct Config {
     pub database_url: String,
     pub bind_addr: SocketAddr,
