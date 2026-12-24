@@ -222,6 +222,9 @@ mod tests {
         assert_eq!(allowed, 5);
     }
 
+    /// The Argon2 gate is process-wide: only one test may drain it at a time.
+    static GATE_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// The attempt counter exists once `change_password` is under way; the pause covers the one query before the queue.
     async fn wait_until_queued(pool: &PgPool, id: Uuid) {
         let sql = "SELECT EXISTS (SELECT 1 FROM login_failures WHERE email = $1)";
@@ -244,6 +247,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let _gate = GATE_TESTS.lock().await;
         let mut permits = Vec::new();
         while let Ok(p) = password::gate().try_acquire() {
             permits.push(p);
@@ -258,6 +262,9 @@ mod tests {
         assert!(matches!(r, Err(AppError::WrongCurrent)), "{r:?}");
         let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap();
         assert_eq!(hash, "reset-by-hr");
+        // The counter is cleared only after `current` verified, so this proves the old hash was read and the later check refused.
+        let counters: i64 = sqlx::query_scalar("SELECT count(*) FROM login_failures").fetch_one(&pool).await.unwrap();
+        assert_eq!(counters, 0);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -273,6 +280,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let _gate = GATE_TESTS.lock().await;
         let mut permits = Vec::new();
         while let Ok(p) = password::gate().try_acquire() {
             permits.push(p);

@@ -21,19 +21,7 @@ export function takeFlash(): string | null {
 }
 
 export default function ReviewsPage() {
-  return (
-    <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg sm:px-gutter-lg">
-      <div>
-        <h1 className="font-headline text-headline-lg text-on-background">รอตรวจ</h1>
-        <p className="font-body text-body-md text-on-surface-variant">รายการหลักฐานของลูกทีมที่รอการยืนยัน เรียงตามลำดับที่ส่งเข้ามาก่อน (เก่าสุดก่อน) กดที่รายการเพื่อเปิดตรวจ</p>
-      </div>
-      <ManagerOnly><Queue /></ManagerOnly>
-    </main>
-  );
-}
-
-function Queue() {
-  const q = useApi<PendingRow[]>("/api/reviews/pending");
+  // Outside the guard: hidden content would use up the message's few seconds while /api/me is pending.
   const [toast, setToast] = useState<string | null>(null);
   const taken = useRef(false); // dev runs effects twice; the flash can only be read once
   useEffect(() => {
@@ -42,6 +30,20 @@ function Queue() {
     setToast(takeFlash());
   }, []);
 
+  return (
+    <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg px-gutter-md py-gutter-lg sm:px-gutter-lg">
+      <div>
+        <h1 className="font-headline text-headline-lg text-on-background">รอตรวจ</h1>
+        <p className="font-body text-body-md text-on-surface-variant">รายการหลักฐานของลูกทีมที่รอการยืนยัน เรียงตามลำดับที่ส่งเข้ามาก่อน (เก่าสุดก่อน) กดที่รายการเพื่อเปิดตรวจ</p>
+      </div>
+      <ManagerOnly><Queue /></ManagerOnly>
+      {toast && <Toast message={toast} onDone={() => setToast(null)} />}
+    </main>
+  );
+}
+
+function Queue() {
+  const q = useApi<PendingRow[]>("/api/reviews/pending");
   return (
     <>
       {q.loading && <Skeleton rows={3} />}
@@ -82,7 +84,6 @@ function Queue() {
           ))}
         </ul>
       )}
-      {toast && <Toast message={toast} onDone={() => setToast(null)} />}
     </>
   );
 }
