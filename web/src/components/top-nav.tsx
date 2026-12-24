@@ -11,8 +11,12 @@ const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
 export function TopNav() {
   const path = usePathname();
   const [me, setMe] = useState<Me | null>(null);
-  const [openAt, setOpenAt] = useState<string | null>(null);
-  const open = openAt === path; // closes by itself when the path changes
+  const [open, setOpen] = useState(false);
+  const [openPath, setOpenPath] = useState(path);
+  if (openPath !== path) { // close on navigation, during render rather than in an effect
+    setOpenPath(path);
+    setOpen(false);
+  }
 
   useEffect(() => {
     if (path === "/login") return;
@@ -59,7 +63,7 @@ export function TopNav() {
     <header className="sticky top-0 z-30 border-b border-border bg-card text-on-card">
       <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-gutter-md px-gutter-md sm:px-gutter-lg">
         <div className="flex min-w-0 items-center gap-gutter-md">
-          <button type="button" aria-expanded={open} aria-controls="mobile-nav-panel" aria-label="เปิดเมนูนำทาง" onClick={() => setOpenAt(open ? null : path)} className={`inline-flex h-10 w-10 items-center justify-center rounded-default border border-border bg-background text-on-card lg:hidden ${ring}`}>
+          <button type="button" aria-expanded={open} aria-controls="mobile-nav-panel" aria-label="เปิดเมนูนำทาง" onClick={() => setOpen((o) => !o)} className={`inline-flex h-10 w-10 items-center justify-center rounded-default border border-border bg-background text-on-card lg:hidden ${ring}`}>
             <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">{open ? "close" : "menu"}</span>
           </button>
           <Link href="/my-work" className={`truncate rounded-default font-headline text-headline-sm text-on-card ${ring}`}>ระบบประเมินพนักงานด้วยหลักฐานงาน</Link>
