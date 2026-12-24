@@ -52,26 +52,39 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| hash_password("dummy-password-for-timing"))
 }
 
+macro_rules! locked {
+    () => {
+        "COALESCE(login_failures.locked_until > now(), false)"
+    };
+}
+/// True when the old window or lock is over, so counting starts again.
+macro_rules! reset {
+    () => {
+        concat!(
+            "(NOT ", locked!(), " AND (COALESCE(login_failures.locked_until <= now(), false) ",
+            "OR login_failures.window_started_at <= now() - make_interval(mins => $3)))"
+        )
+    };
+}
+macro_rules! new_count {
+    () => {
+        concat!("CASE WHEN ", reset!(), " THEN 1 ELSE login_failures.count + 1 END")
+    };
+}
+const CLAIM_SQL: &str = concat!(
+    "INSERT INTO login_failures (email, count, window_started_at, locked_until) VALUES ($1, 1, now(), NULL) ",
+    "ON CONFLICT (email) DO UPDATE SET count = ", new_count!(), ", ",
+    "window_started_at = CASE WHEN ", reset!(), " THEN now() ELSE login_failures.window_started_at END, ",
+    "locked_until = CASE WHEN ", locked!(), " THEN login_failures.locked_until ",
+    "WHEN (", new_count!(), ") >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END ",
+    "RETURNING count"
+);
+
 /// Atomically claims one attempt for `key` with a single upsert and counts it; the key locks
 /// on the `max`-th attempt in a 15-minute window. Only attempts 1..=max of a window may verify the password
 /// (later ones, including while locked, keep counting but are refused). Success deletes the row.
 async fn claim_attempt(pool: &PgPool, email: &str, max: i32) -> Result<bool, AppError> {
-    let locked = "COALESCE(login_failures.locked_until > now(), false)";
-    let reset = format!(
-        "(NOT {locked} AND (COALESCE(login_failures.locked_until <= now(), false) \
-          OR login_failures.window_started_at <= now() - make_interval(mins => $3)))"
-    );
-    let new_count = format!("CASE WHEN {reset} THEN 1 ELSE login_failures.count + 1 END");
-    let sql = format!(
-        "INSERT INTO login_failures (email, count, window_started_at, locked_until) VALUES ($1, 1, now(), NULL) \
-         ON CONFLICT (email) DO UPDATE SET \
-           count = {new_count}, \
-           window_started_at = CASE WHEN {reset} THEN now() ELSE login_failures.window_started_at END, \
-           locked_until = CASE WHEN {locked} THEN login_failures.locked_until \
-                               WHEN ({new_count}) >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END \
-         RETURNING count"
-    );
-    let (count,): (i32,) = sqlx::query_as(sqlx::AssertSqlSafe(sql)) // sql built only from constants above
+    let (count,): (i32,) = sqlx::query_as(CLAIM_SQL)
         .bind(email)
         .bind(max)
         .bind(LOCK_MINUTES)

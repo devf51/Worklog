@@ -1,12 +1,13 @@
 use crate::{auth::CurrentUser, error::AppError, pdf::content_disposition, reports, state::AppState};
 use axum::{
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{multipart::Multipart, Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use futures_util::stream::try_unfold;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -65,7 +66,21 @@ struct FileQuery {
 }
 
 async fn file(State(s): State<AppState>, u: CurrentUser, Path(id): Path<Uuid>, Query(q): Query<FileQuery>) -> Result<Response, AppError> {
-    let (name, bytes) = reports::get_file(&s.pool, &u.actor, id).await?;
+    let (name, len) = reports::get_file(&s.pool, &u.actor, id).await?;
+    // A connection is taken per chunk and released before sending it, so a slow reader holds neither it nor the file.
+    let pool = s.pool.clone();
+    let chunks = try_unfold(0, move |offset| {
+        let pool = pool.clone();
+        async move {
+            if offset >= len {
+                return Ok::<_, AppError>(None);
+            }
+            let chunk = reports::file_chunk(&pool, id, offset)
+                .await
+                .inspect_err(|e| tracing::error!("download of {id} stopped at byte {offset}: {e}"))?;
+            Ok(Some((Bytes::from(chunk), offset + reports::FILE_CHUNK)))
+        }
+    });
     let disposition = content_disposition(&name, q.inline.as_deref() == Some("1"));
     Ok((
         [
@@ -73,8 +88,9 @@ async fn file(State(s): State<AppState>, u: CurrentUser, Path(id): Path<Uuid>, Q
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
             (header::CACHE_CONTROL, "private, no-store".to_string()),
             (header::CONTENT_DISPOSITION, disposition),
+            (header::CONTENT_LENGTH, len.to_string()),
         ],
-        bytes,
+        Body::from_stream(chunks),
     )
         .into_response())
 }

@@ -366,14 +366,29 @@ struct OwnedVersion {
     v: VersionRow,
 }
 
-pub async fn get_file(pool: &PgPool, actor: &Actor, version_id: Uuid) -> Result<(String, Vec<u8>), AppError> {
+/// One download chunk: the most of a file held in memory per request.
+pub const FILE_CHUNK: i64 = 1 << 20;
+
+/// Checks the permission and returns the file's name and size; read the content with `file_chunk`.
+pub async fn get_file(pool: &PgPool, actor: &Actor, version_id: Uuid) -> Result<(String, i64), AppError> {
     let mut tx = pool.begin().await?;
     let target = version_target(&mut tx, version_id, true).await?;
     if !can(actor, Action::VersionRead, &target) {
         return Err(AppError::NotFound);
     }
-    Ok(sqlx::query_as("SELECT file_name, file_bytes FROM report_versions WHERE id = $1")
+    Ok(sqlx::query_as("SELECT file_name, octet_length(file_bytes)::bigint FROM report_versions WHERE id = $1")
         .bind(version_id)
         .fetch_one(&mut *tx)
+        .await?)
+}
+
+/// Up to `FILE_CHUNK` bytes from `offset`. Call only after `get_file` allowed it. Chunks cannot disagree:
+/// a stored file is never changed or deleted (triggers in 0001_init.sql).
+pub async fn file_chunk(pool: &PgPool, version_id: Uuid, offset: i64) -> Result<Vec<u8>, AppError> {
+    Ok(sqlx::query_scalar("SELECT substring(file_bytes FROM $2 FOR $3) FROM report_versions WHERE id = $1")
+        .bind(version_id)
+        .bind(i32::try_from(offset + 1).map_err(|_| AppError::NotFound)?) // SQL offsets are 1-based
+        .bind(FILE_CHUNK as i32)
+        .fetch_one(pool)
         .await?)
 }

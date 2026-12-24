@@ -1,5 +1,6 @@
 mod common;
 use axum::{body::{to_bytes, Body}, http::{header, HeaderMap, Method}, Router};
+use futures_util::StreamExt;
 use common::*;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -437,4 +438,21 @@ async fn a_manager_reassigned_mid_request_cannot_download(pool: PgPool) {
     tx.commit().await.unwrap();
     let r = get.await.unwrap();
     assert!(matches!(r, Err(AppError::NotFound)), "{:?}", r.map(|f| f.0));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_large_file_downloads_in_chunks_with_its_length(pool: PgPool) {
+    let w = world(pool).await;
+    // 3.5 MiB of non-repeating bytes, so a wrong offset cannot go unnoticed.
+    let mut bytes = b"%PDF".to_vec();
+    bytes.extend((0u32..917_504).flat_map(u32::to_le_bytes));
+    let (st, v) = upload(&w.app, &w.a, "big.pdf", &bytes).await;
+    assert_eq!(st, 201);
+
+    let path = format!("/api/versions/{}/file", id(&v, "versionId"));
+    let res = w.app.clone().oneshot(req(Method::GET, &path).header(header::COOKIE, &w.a).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.headers()[header::CONTENT_LENGTH], bytes.len().to_string().as_str());
+    let frames: Vec<_> = res.into_body().into_data_stream().map(Result::unwrap).collect().await;
+    assert!(frames.iter().all(|f| f.len() <= 1 << 20), "a frame holds more than one chunk");
+    assert_eq!(frames.concat(), bytes);
 }
