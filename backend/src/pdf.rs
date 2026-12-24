@@ -38,7 +38,7 @@ mod tests {
     #[test]
     fn check_pdf_accepts_pdf_prefix() {
         assert!(check_pdf(b"%PDF-1.7 rest").is_ok());
-        assert!(check_pdf(&vec![b'x'; 0]).is_err());
+        assert!(check_pdf(&[]).is_err());
     }
 
     #[test]

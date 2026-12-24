@@ -1,14 +1,13 @@
 use crate::error::AppError;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::Rng;
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 pub const SESSION_HOURS: i64 = 12;
 
 pub fn hash_token(token: &str) -> String {
-    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    crate::sha256_hex(token.as_bytes())
 }
 
 /// New session only if `phc` is still the user's current hash (row share-locked, so a concurrent password change
