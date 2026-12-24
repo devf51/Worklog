@@ -142,11 +142,13 @@ async fn an_email_longer_than_login_accepts_is_refused_at_creation(pool: PgPool)
     assert!(matches!(directory::create_user(&pool, hr, u).await, Err(AppError::Invalid(_))));
 }
 
-/// Runs deploy/app_role.sql for real, then uses the app as `worklog_app`. The role is cluster-wide: only this test touches it.
+/// Runs deploy/app_role.sql for real, then uses the app as `worklog_app`. The role is cluster-wide, so it is
+/// removed afterwards only if this test created it.
 #[sqlx::test(migrations = "./migrations")]
 async fn the_app_works_as_the_restricted_role_and_cannot_destroy_history(pool: PgPool) {
     let owner = pool.connect_options();
     let db = owner.get_database().unwrap().to_string();
+    let existed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'worklog_app')").fetch_one(&pool).await.unwrap();
     let psql = std::process::Command::new("psql")
         .args(["-X", "-q", "-h", owner.get_host(), "-p", &owner.get_port().to_string(), "-U", owner.get_username(), "-d", &db])
         .args(["-f", "deploy/app_role.sql"])
@@ -177,5 +179,8 @@ async fn the_app_works_as_the_restricted_role_and_cannot_destroy_history(pool: P
         assert_eq!(e.as_database_error().and_then(|d| d.code()).as_deref(), Some("42501"), "{sql}: {e}");
     }
     app.close().await;
-    sqlx::raw_sql("DROP OWNED BY worklog_app; DROP ROLE worklog_app").execute(&pool).await.unwrap();
+    sqlx::raw_sql("DROP OWNED BY worklog_app").execute(&pool).await.unwrap(); // this database only
+    if !existed {
+        sqlx::raw_sql("DROP ROLE worklog_app").execute(&pool).await.unwrap();
+    }
 }
