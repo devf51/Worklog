@@ -273,11 +273,13 @@ pub async fn reset_password(pool: &PgPool, actor: Uuid, id: Uuid) -> Result<Stri
     Ok(o.temp_password.unwrap_or_default())
 }
 
-pub async fn list_users(pool: &PgPool, include_inactive: bool, department_id: Option<Uuid>) -> Result<Vec<UserRow>, AppError> {
+pub async fn list_users(pool: &PgPool, include_inactive: bool, department_id: Option<Uuid>, after: Option<Uuid>) -> Result<Vec<UserRow>, AppError> {
     let sql = format!(
-        "{USER_SELECT} WHERE ($1 OR u.active) AND ($2::uuid IS NULL OR u.department_id = $2) ORDER BY u.name, u.email"
+        "{USER_SELECT} WHERE ($1 OR u.active) AND ($2::uuid IS NULL OR u.department_id = $2) \
+         AND ($3::uuid IS NULL OR (u.name, u.email) > (SELECT name, email FROM users WHERE id = $3)) \
+         ORDER BY u.name, u.email LIMIT $4"
     );
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(include_inactive).bind(department_id).fetch_all(pool).await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(include_inactive).bind(department_id).bind(after).bind(crate::PAGE_SIZE).fetch_all(pool).await?)
 }
 
 pub async fn list_subordinates(pool: &PgPool, manager_id: Uuid) -> Result<Vec<UserRow>, AppError> {

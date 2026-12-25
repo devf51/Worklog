@@ -184,3 +184,44 @@ async fn the_app_works_as_the_restricted_role_and_cannot_destroy_history(pool: P
         sqlx::raw_sql("DROP ROLE worklog_app").execute(&pool).await.unwrap();
     }
 }
+
+async fn get_json(app: &Router, path: &str, cookie: &str) -> Vec<Value> {
+    let r = req(Method::GET, path).header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(r).await.unwrap();
+    assert_eq!(res.status(), 200, "{path}");
+    serde_json::from_slice(&to_bytes(res.into_body(), 1 << 22).await.unwrap()).unwrap()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn long_lists_come_in_pages_of_100_without_gaps(pool: PgPool) {
+    let (boss, pw) = seed_user(&pool, "boss@x.com", "hr", None).await;
+    // 205 reports of the boss; equal names and equal upload times, so only the tie-break keeps the pages apart.
+    sqlx::query(
+        "WITH u AS (INSERT INTO users (email, name, password_hash, role, manager_id) \
+                    SELECT 'u' || g || '@x', 'same', 'x', 'employee', $1 FROM generate_series(1, 205) g RETURNING id), \
+              r AS (INSERT INTO reports (owner_id) SELECT id FROM u RETURNING id) \
+         INSERT INTO report_versions (report_id, version_no, file_name, file_bytes, sha256, status) SELECT id, 1, 'f', 'x', 'x', 'pending' FROM r",
+    )
+    .bind(boss)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = test_app(pool);
+    let c = login_cookie(&app, "boss@x.com", &pw).await;
+    for (path, id_field, total) in [("/api/hr/users", "id", 206), ("/api/hr/people", "id", 206), ("/api/reviews/pending", "versionId", 205)] {
+        let mut seen = std::collections::HashSet::new();
+        let mut url = path.to_string();
+        loop {
+            let page = get_json(&app, &url, &c).await;
+            assert!(page.len() <= 100, "{path} returned {}", page.len());
+            for row in &page {
+                assert!(seen.insert(row[id_field].as_str().unwrap().to_string()), "{path} repeated a row");
+            }
+            if page.len() < 100 {
+                break;
+            }
+            url = format!("{path}?after={}", page[99][id_field].as_str().unwrap());
+        }
+        assert_eq!(seen.len(), total, "{path}");
+    }
+}

@@ -1,6 +1,6 @@
 use crate::{auth::CurrentUser, error::AppError, reports, state::AppState};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -15,8 +15,13 @@ pub fn router() -> Router<AppState> {
         .route("/api/versions/{id}/reject", post(reject))
 }
 
-async fn pending(State(s): State<AppState>, u: CurrentUser) -> Result<Json<Vec<reports::PendingRow>>, AppError> {
-    Ok(Json(reports::list_pending_for(&s.pool, &u.actor).await?))
+#[derive(Deserialize)]
+struct PageQuery {
+    after: Option<Uuid>,
+}
+
+async fn pending(State(s): State<AppState>, u: CurrentUser, Query(q): Query<PageQuery>) -> Result<Json<Vec<reports::PendingRow>>, AppError> {
+    Ok(Json(reports::list_pending_for(&s.pool, &u.actor, q.after).await?))
 }
 
 async fn confirm(State(s): State<AppState>, u: CurrentUser, Path(id): Path<Uuid>) -> Result<StatusCode, AppError> {

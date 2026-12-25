@@ -36,11 +36,12 @@ struct ListQuery {
     #[serde(default)]
     include_inactive: bool,
     department_id: Option<Uuid>,
+    after: Option<Uuid>,
 }
 
 async fn list_users(State(s): State<AppState>, u: CurrentUser, Query(q): Query<ListQuery>) -> Result<Json<Value>, AppError> {
     hr_only(&u, Action::HrUsersManage)?;
-    Ok(Json(json!(directory::list_users(&s.pool, q.include_inactive, q.department_id).await?)))
+    Ok(Json(json!(directory::list_users(&s.pool, q.include_inactive, q.department_id, q.after).await?)))
 }
 
 #[derive(Deserialize)]

@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { daysSince, formatThaiDate } from "@/lib/thai-date";
-import { useApi } from "@/lib/use-api";
-import type { PendingRow } from "@/lib/types";
+import { useList } from "@/lib/use-api";
+import { byVersionId, type PendingRow } from "@/lib/types";
+import { LoadMore } from "@/components/load-more";
 import { EmptyState, ErrorState, LOAD_ERROR, Skeleton } from "@/components/states";
 import { ManagerOnly } from "@/components/guards";
 import { card } from "@/components/report-card";
@@ -43,10 +44,10 @@ export default function ReviewsPage() {
 }
 
 function Queue() {
-  const q = useApi<PendingRow[]>("/api/reviews/pending");
+  const q = useList<PendingRow>("/api/reviews/pending", byVersionId);
   return (
     <>
-      {q.loading && <Skeleton rows={3} />}
+      {q.loading && !q.data && <Skeleton rows={3} />}
       {q.error && <ErrorState message={LOAD_ERROR} onRetry={q.reload} />}
       {q.data && q.data.length === 0 && (
         <EmptyState>
@@ -84,6 +85,7 @@ function Queue() {
           ))}
         </ul>
       )}
+      <LoadMore list={q} />
     </>
   );
 }

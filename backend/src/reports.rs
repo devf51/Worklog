@@ -295,15 +295,17 @@ pub async fn pending_count(pool: &PgPool, actor: &Actor) -> Result<i64, AppError
     Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(actor.id).fetch_one(pool).await?)
 }
 
-pub async fn list_pending_for(pool: &PgPool, actor: &Actor) -> Result<Vec<PendingRow>, AppError> {
+/// Oldest first, one page: the rows after the version `after`.
+pub async fn list_pending_for(pool: &PgPool, actor: &Actor, after: Option<Uuid>) -> Result<Vec<PendingRow>, AppError> {
     let sql = format!(
         "SELECT v.id AS version_id, v.report_id, o.id AS owner_id, o.name AS owner_name, v.version_no, v.file_name, \
          to_char(v.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS uploaded_at, \
          (SELECT p.review_comment FROM report_versions p WHERE p.report_id = v.report_id \
             AND p.version_no = v.version_no - 1 AND p.status = 'rejected') AS previous_rejection \
-         {PENDING_FROM} ORDER BY v.uploaded_at, v.id"
+         {PENDING_FROM} AND ($2::uuid IS NULL OR (v.uploaded_at, v.id) > (SELECT uploaded_at, id FROM report_versions WHERE id = $2)) \
+         ORDER BY v.uploaded_at, v.id LIMIT $3"
     );
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(actor.id).fetch_all(pool).await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(actor.id).bind(after).bind(crate::PAGE_SIZE).fetch_all(pool).await?)
 }
 
 pub async fn list_team(pool: &PgPool, actor: &Actor) -> Result<Vec<TeamMember>, AppError> {
