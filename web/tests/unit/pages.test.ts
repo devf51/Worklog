@@ -15,8 +15,9 @@ describe("getPages", () => {
     expect((all.data as { items: unknown[] }).items).toHaveLength(105);
   });
 
-  it("passes a failed page on instead of a partial list", async () => {
+  it("keeps the rows already read when a later page fails, but not when all of them were asked for", async () => {
     const get = async (url: string) => (url.includes("after") ? { status: 500, ok: false, data: null } : ok(rows(0, PAGE_SIZE)));
-    expect(await getPages("/a", 2, idOf, get)).toMatchObject({ ok: false, status: 500 });
+    expect((await getPages("/a", 2, idOf, get)).data).toMatchObject({ hasMore: true, failed: true });
+    expect(await getPages("/a", Infinity, idOf, get)).toMatchObject({ ok: false, status: 500 });
   });
 });

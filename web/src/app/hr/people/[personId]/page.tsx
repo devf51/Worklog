@@ -4,8 +4,8 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { formatThaiDate } from "@/lib/thai-date";
 import { isUuid } from "@/lib/uuid";
-import { useApi } from "@/lib/use-api";
-import type { PersonRow, ReportRow } from "@/lib/types";
+import { useApi, useList } from "@/lib/use-api";
+import { byId, type PersonRow, type ReportRow } from "@/lib/types";
 import { EmptyState, ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
 import { HrOnly } from "@/components/guards";
 import { PdfOpenLink, PdfViewer } from "@/components/pdf-viewer";
@@ -28,7 +28,7 @@ export default function PortfolioPage() {
 
 function Portfolio() {
   const { personId } = useParams<{ personId: string }>();
-  const people = useApi<PersonRow[]>("/api/hr/people?includeInactive=true"); // no single-person endpoint: name and numbers come from the list
+  const people = useList<PersonRow>("/api/hr/people?includeInactive=true", byId, true); // no single-person endpoint: name and numbers come from the list
   const reports = useApi<ReportRow[]>(isUuid(personId) ? `/api/hr/people/${personId}/reports` : null);
   const [picked, setPicked] = useState<string | null>(null);
   const [history, setHistory] = useState<string | null>(null);

@@ -38,11 +38,11 @@ export function useApi<T>(path: string | null, load: (path: string) => Promise<G
   return { ...s, reload };
 }
 
-/** A list that comes in pages: the first one, then `more()` for the next; `all` reads every page (for pickers and lookups). */
-export function useList<T>(path: string, idOf: (row: T) => string, all = false): ApiState<T[]> & { hasMore: boolean; more: () => void } {
+/** `idOf` must be stable (module level). A list that comes in pages: the first one, then `more()` for the next; `all` reads every page (for pickers and lookups). */
+export function useList<T>(path: string, idOf: (row: T) => string, all = false): ApiState<T[]> & { hasMore: boolean; failed: boolean; more: () => void } {
   const [asked, setAsked] = useState({ path, pages: 1 });
   const pages = all ? Infinity : asked.path === path ? asked.pages : 1; // a new filter starts from the first page
   const load = useCallback((p: string) => getPages<T>(p, pages, idOf, getJson), [pages, idOf]);
   const r = useApi<Page<T>>(path, load);
-  return { ...r, data: r.data?.items ?? null, hasMore: r.data?.hasMore ?? false, more: () => setAsked({ path, pages: pages + 1 }) };
+  return { ...r, data: r.data?.items ?? null, hasMore: r.data?.hasMore ?? false, failed: r.data?.failed ?? false, more: () => setAsked({ path, pages: pages + 1 }) };
 }
