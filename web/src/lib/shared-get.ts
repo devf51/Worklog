@@ -10,5 +10,7 @@ export function sharedGet<T>(key: string, load: () => Promise<T>): Promise<T> {
   return p;
 }
 
-/** Next `sharedGet` starts a new request: the pending one may predate a change the caller just made. */
-export const forget = (key: string) => void inflight.delete(key);
+/** Next `sharedGet` of `key` (and of its later pages, `key…after=`) starts a new request: a pending one may predate a change just made. */
+export const forget = (key: string) => {
+  for (const k of inflight.keys()) if (k === key || k.startsWith(key)) inflight.delete(k);
+};

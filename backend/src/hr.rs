@@ -31,6 +31,7 @@ pub async fn list_people(
     department_id: Option<Uuid>,
     include_inactive: bool,
     name_query: Option<&str>,
+    after: Option<Uuid>,
 ) -> Result<Vec<PersonRow>, AppError> {
     if !can(actor, Action::HrView, &Target::default()) {
         return Err(AppError::NotFound);
@@ -49,7 +50,8 @@ pub async fn list_people(
             WHERE v.report_id = r.id ORDER BY v.version_no DESC LIMIT 1) l ON true \
          WHERE ($1::uuid IS NULL OR u.department_id = $1) AND ($2 OR u.active) \
            AND ($3::text IS NULL OR u.name ILIKE $3 ESCAPE '\\') \
-         GROUP BY u.id, d.name, m.name ORDER BY u.name, u.id"
+           AND ($4::uuid IS NULL OR (u.name, u.id) > (SELECT name, id FROM users WHERE id = $4)) \
+         GROUP BY u.id, d.name, m.name ORDER BY u.name, u.id LIMIT $5"
     );
-    Ok(sqlx::query_as(sql).bind(department_id).bind(include_inactive).bind(pattern).fetch_all(pool).await?)
+    Ok(sqlx::query_as(sql).bind(department_id).bind(include_inactive).bind(pattern).bind(after).bind(crate::PAGE_SIZE).fetch_all(pool).await?)
 }

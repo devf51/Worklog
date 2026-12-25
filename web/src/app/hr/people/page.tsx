@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useApi } from "@/lib/use-api";
-import type { Department, PersonRow } from "@/lib/types";
+import { useApi, useList } from "@/lib/use-api";
+import { byId, type Department, type PersonRow } from "@/lib/types";
+import { LoadMore } from "@/components/load-more";
 import { EmptyState, ErrorState, LOAD_ERROR, Skeleton } from "@/components/states";
 import { Field, inputCls } from "@/components/form";
 import { card } from "@/components/report-card";
@@ -36,7 +37,7 @@ function People() {
   if (dept) params.set("department", dept);
   if (inactive) params.set("includeInactive", "true");
   if (q) params.set("q", q);
-  const people = useApi<PersonRow[]>(`/api/hr/people?${params}`);
+  const people = useList<PersonRow>(`/api/hr/people?${params}`, byId);
   const depts = useApi<Department[]>("/api/hr/departments");
 
   return (
@@ -96,6 +97,7 @@ function People() {
           <p className="border-t border-border p-gutter-md font-body text-body-sm text-on-surface-variant md:table-caption md:caption-bottom">หมายเหตุ: ตัวเลขค้างรอยืนยัน/ถูกปฏิเสธมีไว้เพื่อติดตามหัวหน้า ไม่ใช่ตัวชี้วัดผลงาน</p>
         </div>
       )}
+      <LoadMore list={people} />
     </>
   );
 }

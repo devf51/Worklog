@@ -7,3 +7,7 @@ export type PendingRow = { versionId: string; reportId: string; ownerId: string;
 export type PersonRow = { id: string; name: string; departmentName: string | null; managerName: string | null; pendingCount: number; pendingOldestDays: number | null; rejectedCount: number; rejectedOldestDays: number | null; active: boolean };
 export type UserRow = { id: string; email: string; name: string; role: "employee" | "hr"; departmentId: string | null; departmentName: string | null; managerId: string | null; managerName: string | null; active: boolean };
 export type Department = { id: string; name: string; memberCount: number };
+
+/** Cursors for the paged lists. */
+export const byId = (row: { id: string }) => row.id;
+export const byVersionId = (row: PendingRow) => row.versionId;

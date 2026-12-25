@@ -5,8 +5,8 @@ import { Suspense, useState } from "react";
 import { clientApi } from "@/lib/client-api";
 import { daysSince, formatThaiDate } from "@/lib/thai-date";
 import { isUuid } from "@/lib/uuid";
-import { useApi } from "@/lib/use-api";
-import type { PendingRow, Version } from "@/lib/types";
+import { useApi, useList } from "@/lib/use-api";
+import { byVersionId, type PendingRow, type Version } from "@/lib/types";
 import { ErrorState, LOAD_ERROR, NotFoundState, Skeleton } from "@/components/states";
 import { ManagerOnly } from "@/components/guards";
 import { Modal } from "@/components/modal";
@@ -34,7 +34,7 @@ export default function ReviewPage() {
 function Review() {
   const { versionId } = useParams<{ versionId: string }>();
   const reportId = useSearchParams().get("report");
-  const pending = useApi<PendingRow[]>("/api/reviews/pending");
+  const pending = useList<PendingRow>("/api/reviews/pending", byVersionId, true);
   // No "get one version" endpoint: the report's versions tell "changed since" apart from "not yours / not there".
   const valid = isUuid(reportId) && isUuid(versionId);
   const versions = useApi<Version[]>(valid ? `/api/reports/${reportId}/versions` : null);

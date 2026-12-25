@@ -3,8 +3,9 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { clientApi } from "@/lib/client-api";
 import { GENERIC_ERROR, errorText } from "@/lib/errors";
-import { useApi } from "@/lib/use-api";
-import type { Department, Me, UserRow } from "@/lib/types";
+import { useApi, useList } from "@/lib/use-api";
+import { byId, type Department, type Me, type UserRow } from "@/lib/types";
+import { LoadMore } from "@/components/load-more";
 import { EmptyState, ErrorState, LOAD_ERROR, Skeleton } from "@/components/states";
 import { Field, FormError, inputCls } from "@/components/form";
 import { HrOnly } from "@/components/guards";
@@ -41,8 +42,8 @@ function Users() {
   if (dept) params.set("departmentId", dept);
   if (inactive) params.set("includeInactive", "true");
   const query = params.toString();
-  const list = useApi<UserRow[]>(`/api/hr/users${query ? `?${query}` : ""}`);
-  const everyone = useApi<UserRow[]>("/api/hr/users"); // active people, for the manager choices whatever the filter is
+  const list = useList<UserRow>(`/api/hr/users${query ? `?${query}` : ""}`, byId);
+  const everyone = useList<UserRow>("/api/hr/users", byId, true); // every active person, for the manager choices whatever the filter is
   const depts = useApi<Department[]>("/api/hr/departments");
   const me = useApi<Me>("/api/me");
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -125,6 +126,8 @@ function Users() {
           </div>
         </div>
       )}
+
+      <LoadMore list={list} />
 
       {(dialog?.kind === "add" || dialog?.kind === "edit") && (
         <UserForm

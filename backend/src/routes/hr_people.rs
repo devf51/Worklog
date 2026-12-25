@@ -14,10 +14,11 @@ struct PeopleQuery {
     #[serde(default)]
     include_inactive: bool,
     q: Option<String>,
+    after: Option<Uuid>,
 }
 
 async fn people(State(s): State<AppState>, u: CurrentUser, Query(q): Query<PeopleQuery>) -> Result<Json<Vec<hr::PersonRow>>, AppError> {
-    Ok(Json(hr::list_people(&s.pool, &u.actor, q.department, q.include_inactive, q.q.as_deref()).await?))
+    Ok(Json(hr::list_people(&s.pool, &u.actor, q.department, q.include_inactive, q.q.as_deref(), q.after).await?))
 }
 
 async fn person_reports(State(s): State<AppState>, u: CurrentUser, Path(id): Path<Uuid>) -> Result<Json<Vec<reports::ReportRow>>, AppError> {

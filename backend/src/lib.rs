@@ -21,6 +21,9 @@ use axum::{
 };
 use state::AppState;
 
+/// Rows per page of the lists that grow without bound; the next page is `?after=<last row's id>`.
+pub const PAGE_SIZE: i64 = 100;
+
 /// Every request but the two uploads (those raise it in routes/reports.rs).
 const BODY_LIMIT: usize = 64 * 1024;
 
